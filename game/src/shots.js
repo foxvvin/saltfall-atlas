@@ -14,6 +14,7 @@ export function applyShot(state, name) {
     state.dayT = 0.66;
     state.lit = new Set(["ember", "glassspire", "dunecrown", "coralmother"]);
     state.shells = 9;
+    state.shellsFound = new Set([0, 1, 2, 3, 4, 5, 6, 7, 8]);
     state.upgrades = { sail: 1, wheels: 1, lantern: 1 };
     placeCart(state, 1880, 1820, -0.2, 330);
     state.camera.x = 2120; state.camera.y = 1720;
@@ -22,6 +23,7 @@ export function applyShot(state, name) {
     state.dayT = 0.42;
     state.lit = new Set(["ember", "glassspire", "dunecrown"]);
     state.shells = 6;
+    state.shellsFound = new Set([0, 1, 2, 3, 4, 5]);
     const fen = NPCS.find((n) => n.id === "fen");
     state.player.x = fen.x - 92;
     state.player.y = fen.y + 58;
@@ -35,6 +37,7 @@ export function applyShot(state, name) {
     state.dayT = 0.93;
     state.lit = new Set(["ember", "glassspire", "dunecrown", "coralmother"]);
     state.shells = 11;
+    state.shellsFound = new Set([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10]);
     state.upgrades = { sail: 1, wheels: 0, lantern: 2 };
     const lh = LIGHTHOUSES.find((l) => l.id === "coralmother");
     state.player.x = lh.x + 40;
@@ -47,6 +50,7 @@ export function applyShot(state, name) {
     state.dayT = 0.5;
     state.lit = new Set(["ember", "glassspire", "dunecrown", "coralmother"]);
     state.shells = 9;
+    state.shellsFound = new Set([0, 1, 2, 3, 4, 5, 6, 7, 8]);
     state.upgrades = { sail: 1, wheels: 1, lantern: 1 };
     placeCart(state, 1750, 2150, -0.32, 0);
     state.showMap = true;

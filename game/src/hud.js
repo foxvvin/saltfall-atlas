@@ -140,7 +140,7 @@ function drawStatusBar(g, state, view) {
   panel(g, view.w - 362, y, 344, 42, 14);
   g.fillStyle = GOLD;
   g.font = "700 16px Georgia, serif";
-  g.fillText(`Shells ${state.shells} / 24`, view.w - 344, y + 27);
+  g.fillText(`Shells ${state.shellsFound.size} / 24`, view.w - 344, y + 27);
   g.fillStyle = INK;
   g.font = "600 13.5px Georgia, serif";
   g.fillText(`Sail ${state.upgrades.sail} · Wheels ${state.upgrades.wheels} · Lantern ${state.upgrades.lantern}  (U)`,
@@ -346,7 +346,7 @@ function drawFullMap(g, state, view) {
   g.font = "600 15.5px Georgia, serif";
   g.fillStyle = "#6b4e2e";
   g.fillText(
-    `${state.lit.size} of 7 lamps lit  ·  ${state.shells} of 24 tide shells  ·  5 biomes  ·  14 landmarks  ·  M / Esc — close the atlas`,
+    `${state.lit.size} of 7 lamps lit  ·  ${state.shellsFound.size} of 24 tide shells  ·  5 biomes  ·  14 landmarks  ·  M / Esc — close the atlas`,
     view.w / 2, y + h - 30);
 }
 
@@ -432,7 +432,7 @@ function drawVictory(g, state, view) {
     x + 60, y + 116, w - 120, 30);
   g.font = "700 18px Georgia, serif";
   g.fillStyle = "#cfe3dd";
-  g.fillText(`${state.shells} of 24 tide shells gathered · the atlas is yours to roam`, view.w / 2, y + 238);
+  g.fillText(`${state.shellsFound.size} of 24 tide shells gathered · the atlas is yours to roam`, view.w / 2, y + 238);
   g.fillStyle = GOLD;
   g.font = "700 19px Georgia, serif";
   g.fillText("Press Enter — keep roaming", view.w / 2, y + 282);

@@ -544,6 +544,7 @@ export function drawSailCart(g, cart, time, windAngle) {
   shadow(g, x + 10, y + 10, 74, 20, 0.3);
   g.save();
   g.translate(x, y);
+  g.scale(Math.cos(angle) < 0 ? -1 : 1, 1);
   // Wheels first, spokes turning with distance travelled.
   for (const [wx, wy, r] of [[-42, 16, 21], [44, 16, 21], [0, 24, 15]]) {
     g.save(); g.translate(wx, wy);
@@ -628,7 +629,6 @@ export function drawSailCart(g, cart, time, windAngle) {
   g.quadraticCurveTo(2 + px * 0.5, -188 + py * 0.5, 2, -186);
   g.closePath(); g.fill();
   g.restore();
-  void angle;
 }
 
 export function drawCrab(g, crab, time) {

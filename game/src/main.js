@@ -340,7 +340,7 @@ function lightNearestLamp() {
   burst(lh.x, lh.y - 120, lh.hue, 30, 180);
   if (state.lit.size >= LIGHTHOUSES.length) {
     state.victoryTimer = 1.6;
-    toast("The Last Tide Light burns — all seven lamps are lit");
+    toast(`${lh.name} burns — all seven lamps are lit`);
   } else {
     const next = LIGHTHOUSES.find((l) => !state.lit.has(l.id));
     toast(`${lh.name} lit (${state.lit.size}/7) — next, the ${next.name}`);

@@ -11,7 +11,11 @@ export class AtlasAudio {
   }
 
   ensure() {
-    if (this.ctx || typeof AudioContext === "undefined") return;
+    if (this.ctx) {
+      if (this.ctx.state === "suspended") this.ctx.resume();
+      return;
+    }
+    if (typeof AudioContext === "undefined") return;
     const ctx = new AudioContext();
     this.ctx = ctx;
     this.master = ctx.createGain();
