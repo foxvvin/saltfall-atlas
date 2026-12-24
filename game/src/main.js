@@ -1,0 +1,1010 @@
+// main.js — Saltfall Atlas: a sail-cart courier crosses a dried sea to light
+// seven tide lighthouses. This file owns state, input, physics, quests, the
+// day/night and sandstorm cycle, saving, and the render loop that y-sorts
+// the world so lighthouses and coral trees stand over the courier.
+
+import {
+  WORLD, LIGHTHOUSES, LANDMARKS, NPCS, SHELLS, START, CART_START,
+  generateProps, generateCrabs, biomeAt,
+} from "./world.js";
+import { paintTerrain, TERRAIN_SCALE } from "./terrain.js";
+import {
+  drawProp, drawLandmark, drawLighthouse, drawPerson, drawSailCart,
+  drawCrab, drawShell,
+} from "./actors.js";
+import { drawHud, UPGRADE_DEFS } from "./hud.js";
+import { AtlasAudio } from "./audio.js";
+import { applyShot } from "./shots.js";
+
+const SAVE_KEY = "saltfall-atlas-v1";
+const canvas = document.getElementById("game");
+const g = canvas.getContext("2d");
+const statusEl = document.getElementById("status");
+
+const state = {
+  screen: "title",
+  time: 0,
+  dayT: 0.64,
+  player: { x: START.x, y: START.y, angle: -0.6, walk: 0, moving: false, vx: 0, vy: 0 },
+  cart: { x: CART_START.x, y: CART_START.y, angle: CART_START.angle, speed: 0, vx: 0, vy: 0, wheel: 0 },
+  driving: false,
+  camera: { x: 4450, y: 3020, zoom: 1 },
+  keys: new Set(),
+  mouse: { x: 0, y: 0, down: false, dragX: 0, dragY: 0 },
+  lit: new Set(),
+  shells: 0,
+  shellsFound: new Set(),
+  upgrades: { sail: 0, wheels: 0, lantern: 0 },
+  windAngle: -0.4,
+  storm: 0,
+  stormTimer: 75,
+  dialogue: null,
+  prompt: null,
+  toast: null,
+  showMap: false,
+  showUpgrades: false,
+  paused: false,
+  waypoint: null,
+  parcel: "none", // none | carrying | delivered
+  pippaRewarded: false,
+  talkedTo: new Set(),
+  hasSave: false,
+  titleButtons: [],
+  particles: [],
+  birds: [],
+  birdTimer: 6,
+  victoryTimer: 0,
+  saveTimer: 0,
+  shot: null,
+};
+
+const props = generateProps();
+const crabs = generateCrabs();
+const terrain = paintTerrain();
+const audio = new AtlasAudio();
+const view = { w: 1280, h: 800, dpr: 1 };
+
+try {
+  state.hasSave = Boolean(localStorage.getItem(SAVE_KEY));
+} catch { state.hasSave = false; }
+
+const shotName = new URLSearchParams(location.search).get("shot");
+if (shotName) {
+  applyShot(state, shotName);
+  if (shotName === "cover") {
+    seedDustTrail();
+    for (let i = 0; i < 7; i++) {
+      state.birds.push({
+        x: 1760 + i * 52, y: 1440 + Math.abs(i - 3) * 30,
+        vx: 128, phase: i * 0.9,
+      });
+    }
+  }
+}
+
+// ---------------------------------------------------------------- input
+addEventListener("resize", resize);
+function resize() {
+  view.dpr = Math.min(2, devicePixelRatio || 1);
+  view.w = innerWidth; view.h = innerHeight;
+  canvas.width = Math.round(view.w * view.dpr);
+  canvas.height = Math.round(view.h * view.dpr);
+}
+resize();
+
+addEventListener("keydown", (e) => {
+  const key = e.key.toLowerCase();
+  if (["arrowup", "arrowdown", "arrowleft", "arrowright", " ", "tab"].includes(key)) e.preventDefault();
+  if (e.repeat) return;
+  state.keys.add(key);
+  audio.ensure();
+  handleKeyPress(key);
+});
+addEventListener("keyup", (e) => state.keys.delete(e.key.toLowerCase()));
+addEventListener("blur", () => state.keys.clear());
+
+canvas.addEventListener("pointermove", (e) => {
+  state.mouse.x = e.clientX; state.mouse.y = e.clientY;
+  if (state.mouse.down && state.screen === "play" && !state.showMap) {
+    state.camera.x -= (e.clientX - state.mouse.dragX) / state.camera.zoom;
+    state.camera.y -= (e.clientY - state.mouse.dragY) / state.camera.zoom;
+    state.mouse.dragX = e.clientX; state.mouse.dragY = e.clientY;
+    state.mouse.dragged = true;
+  }
+});
+canvas.addEventListener("pointerdown", (e) => {
+  audio.ensure();
+  state.mouse.down = true;
+  state.mouse.dragX = e.clientX; state.mouse.dragY = e.clientY;
+  state.mouse.dragged = false;
+});
+canvas.addEventListener("pointerup", (e) => {
+  state.mouse.down = false;
+  if (!state.mouse.dragged) handleClick(e.clientX, e.clientY);
+});
+addEventListener("wheel", (e) => {
+  if (state.screen !== "play") return;
+  state.camera.zoom = clamp(state.camera.zoom * (e.deltaY < 0 ? 1.09 : 0.92), 0.62, 1.45);
+}, { passive: true });
+
+function handleKeyPress(key) {
+  if (state.screen === "title") {
+    if (key === "enter" || key === " ") startGame(state.hasSave);
+    return;
+  }
+  if (state.screen === "victory") {
+    if (key === "enter" || key === " ") state.screen = "play";
+    return;
+  }
+  if (key === "p") { state.paused = !state.paused; return; }
+  if (key === "o") { toast(audio.toggleMute() ? "Sound off" : "Sound on"); return; }
+  if (state.paused) return;
+  if (key === "m" || key === "tab") { state.showMap = !state.showMap; state.showUpgrades = false; return; }
+  if (key === "u") { state.showUpgrades = !state.showUpgrades; state.showMap = false; return; }
+  if (key === "escape") {
+    state.showMap = false; state.showUpgrades = false; state.dialogue = null;
+    return;
+  }
+  if (state.showUpgrades && ["1", "2", "3"].includes(key)) {
+    buyUpgrade(UPGRADE_DEFS[Number(key) - 1]);
+    return;
+  }
+  if (state.showMap || state.showUpgrades) return;
+  if (key === "e") interact();
+  if (key === "f") lightNearestLamp();
+}
+
+function handleClick(mx, my) {
+  if (state.screen === "title") {
+    const button = state.titleButtons.find((b) =>
+      mx >= b.x && mx <= b.x + b.w && my >= b.y && my <= b.y + b.h);
+    if (button) startGame(button.id === "continue");
+    return;
+  }
+  if (state.screen === "victory") { state.screen = "play"; return; }
+  if (state.dialogue) { advanceDialogue(); return; }
+  if (state.showMap) { state.showMap = false; return; }
+  if (state.showUpgrades) { state.showUpgrades = false; return; }
+  // Click the world to drop a waypoint on the atlas route.
+  const world = screenToWorld(mx, my);
+  state.waypoint = {
+    x: clamp(world.x, 120, WORLD.w - 120),
+    y: clamp(world.y, 120, WORLD.h - 120),
+  };
+  burst(state.waypoint.x, state.waypoint.y, "#ef476f", 10, 60);
+  toast("Waypoint marked on the atlas");
+}
+
+function screenToWorld(mx, my) {
+  return {
+    x: state.camera.x + (mx - view.w / 2) / state.camera.zoom,
+    y: state.camera.y + (my - view.h / 2) / state.camera.zoom,
+  };
+}
+
+// ---------------------------------------------------------------- game flow
+function startGame(continueSave) {
+  if (continueSave && loadGame()) {
+    toast("Welcome back, courier");
+  } else {
+    resetGame();
+    toast("Light the Ember Port Light — board your sail-cart with E");
+  }
+  state.screen = "play";
+  state.camera.x = state.player.x;
+  state.camera.y = state.player.y;
+  announce("The crossing begins. Light the seven tide lighthouses.");
+}
+
+function resetGame() {
+  state.player = { x: START.x, y: START.y, angle: -0.6, walk: 0, moving: false, vx: 0, vy: 0 };
+  state.cart = { x: CART_START.x, y: CART_START.y, angle: CART_START.angle, speed: 0, vx: 0, vy: 0, wheel: 0 };
+  state.driving = false;
+  state.lit = new Set();
+  state.shells = 0;
+  state.shellsFound = new Set();
+  state.upgrades = { sail: 0, wheels: 0, lantern: 0 };
+  state.parcel = "none";
+  state.pippaRewarded = false;
+  state.talkedTo = new Set();
+  state.dayT = 0.4;
+  state.waypoint = null;
+  state.dialogue = null;
+}
+
+function saveGame() {
+  if (state.shot) return;
+  try {
+    localStorage.setItem(SAVE_KEY, JSON.stringify({
+      player: { x: state.player.x, y: state.player.y },
+      cart: { x: state.cart.x, y: state.cart.y, angle: state.cart.angle },
+      driving: state.driving,
+      lit: [...state.lit],
+      shells: state.shells,
+      shellsFound: [...state.shellsFound],
+      upgrades: state.upgrades,
+      parcel: state.parcel,
+      pippaRewarded: state.pippaRewarded,
+      dayT: state.dayT,
+    }));
+    state.hasSave = true;
+  } catch { /* private mode: the crossing still goes on */ }
+}
+
+function loadGame() {
+  try {
+    const raw = localStorage.getItem(SAVE_KEY);
+    if (!raw) return false;
+    const save = JSON.parse(raw);
+    resetGame();
+    state.player.x = save.player.x; state.player.y = save.player.y;
+    state.cart.x = save.cart.x; state.cart.y = save.cart.y;
+    state.cart.angle = save.cart.angle;
+    state.driving = Boolean(save.driving);
+    state.lit = new Set(save.lit);
+    state.shells = save.shells;
+    state.shellsFound = new Set(save.shellsFound);
+    state.upgrades = save.upgrades;
+    state.parcel = save.parcel;
+    state.pippaRewarded = Boolean(save.pippaRewarded);
+    state.dayT = save.dayT ?? 0.4;
+    return true;
+  } catch { return false; }
+}
+
+function toast(text) {
+  state.toast = { text, until: state.time + 3.6 };
+  announce(text);
+}
+
+function announce(text) {
+  if (statusEl) statusEl.textContent = text;
+}
+
+// ---------------------------------------------------------------- interaction
+function nearestNpc(maxDist = 120) {
+  let best = null, bestD = maxDist;
+  for (const npc of NPCS) {
+    const d = Math.hypot(npc.x - state.player.x, npc.y - state.player.y);
+    if (d < bestD) { best = npc; bestD = d; }
+  }
+  return best;
+}
+
+function nearestLamp(maxDist = 170) {
+  let best = null, bestD = maxDist;
+  for (const lh of LIGHTHOUSES) {
+    const d = Math.hypot(lh.x - state.player.x, lh.y - state.player.y);
+    if (d < bestD) { best = lh; bestD = d; }
+  }
+  return best;
+}
+
+function interact() {
+  if (state.dialogue) { advanceDialogue(); return; }
+  if (!state.driving) {
+    const npc = nearestNpc();
+    if (npc) {
+      state.dialogue = { npc, line: 0 };
+      state.talkedTo.add(npc.id);
+      return;
+    }
+  }
+  const cartDist = Math.hypot(state.cart.x - state.player.x, state.cart.y - state.player.y);
+  if (state.driving) {
+    state.driving = false;
+    state.player.x = state.cart.x - 70;
+    state.player.y = state.cart.y + 34;
+    state.cart.speed *= 0.3;
+    toast("You step down onto the salt");
+    saveGame();
+  } else if (cartDist < 150) {
+    state.driving = true;
+    audio.sailFlap();
+    toast("Wind in the sail — W to roll, A/D to steer, Shift for a gust");
+    saveGame();
+  }
+}
+
+function advanceDialogue() {
+  const d = state.dialogue;
+  if (!d) return;
+  if (d.line < d.npc.lines.length - 1) { d.line++; return; }
+  state.dialogue = null;
+  // Side quests resolve as the conversation ends.
+  if (d.npc.id === "mira" && state.parcel === "none") {
+    state.parcel = "carrying";
+    toast("Parcel taken: deliver Mira's sailcloth to Tovin in the Glass Dunes");
+  } else if (d.npc.id === "tovin" && state.parcel === "carrying") {
+    state.parcel = "delivered";
+    state.shells += 5;
+    audio.chime();
+    toast("Sailcloth delivered — Tovin pays 5 tide shells");
+  } else if (d.npc.id === "pippa" && !state.pippaRewarded && state.shellsFound.size >= 8) {
+    state.pippaRewarded = true;
+    state.shells += 3;
+    audio.chime();
+    toast("Pippa counts your shells and adds 3 of her own");
+  }
+  saveGame();
+}
+
+function lightNearestLamp() {
+  const lh = nearestLamp();
+  if (!lh) return;
+  if (state.lit.has(lh.id)) { toast(`${lh.name} already burns`); return; }
+  state.lit.add(lh.id);
+  state.shells += 2;
+  audio.lampBell();
+  burst(lh.x, lh.y - 300, "#ffd166", 46, 240);
+  burst(lh.x, lh.y - 120, lh.hue, 30, 180);
+  if (state.lit.size >= LIGHTHOUSES.length) {
+    state.victoryTimer = 1.6;
+    toast("The Last Tide Light burns — all seven lamps are lit");
+  } else {
+    const next = LIGHTHOUSES.find((l) => !state.lit.has(l.id));
+    toast(`${lh.name} lit (${state.lit.size}/7) — next, the ${next.name}`);
+  }
+  announce(`${lh.name} lit. ${state.lit.size} of 7 lamps burning.`);
+  saveGame();
+}
+
+function buyUpgrade(def) {
+  const level = state.upgrades[def.key];
+  if (level >= 3) { toast(`${def.name} is already the finest Mira can fit`); return; }
+  const cost = def.costs[level];
+  if (state.shells < cost) {
+    toast(`Mira shakes her head: ${def.name} costs ${cost} shells, you carry ${state.shells}`);
+    return;
+  }
+  state.shells -= cost;
+  state.upgrades[def.key]++;
+  audio.chime();
+  toast(`${def.name} fitted (level ${state.upgrades[def.key]})`);
+  saveGame();
+}
+
+// ---------------------------------------------------------------- update
+function update(dt) {
+  state.time += dt;
+  updateParticles(dt);
+  updateCrabs(dt);
+  updateBirds(dt);
+  if (state.screen === "title") {
+    state.camera.x = 4450 + Math.sin(state.time * 0.07) * 260;
+    state.camera.y = 3020 + Math.cos(state.time * 0.05) * 120;
+    return;
+  }
+  if (state.paused || state.screen === "victory") return;
+
+  if (!state.shot) {
+    state.dayT = (state.dayT + dt / 300) % 1;
+    updateStorm(dt);
+  }
+  state.windAngle = -0.4 + Math.sin(state.time * 0.021) * 0.85;
+
+  if (state.shot) {
+    // Screenshot scenes hold their composition; only weather and wildlife move.
+  } else if (!state.dialogue && !state.showMap && !state.showUpgrades) {
+    if (state.driving) updateCart(dt);
+    else updateWalking(dt);
+  } else if (state.driving) {
+    state.cart.speed *= Math.pow(0.4, dt);
+    rollCart(dt);
+  }
+  state.player.moving = state.driving
+    ? Math.abs(state.cart.speed) > 24
+    : Math.hypot(state.player.vx, state.player.vy) > 24;
+  if (state.player.moving) state.player.walk += dt * (state.driving ? 4 : 11);
+
+  if (!state.shot) {
+    collectShells();
+    updatePrompt();
+    updateCamera(dt);
+  }
+  audio.update(state);
+
+  if (state.victoryTimer > 0) {
+    state.victoryTimer -= dt;
+    if (Math.random() < 0.3) {
+      const lh = LIGHTHOUSES[Math.floor(Math.random() * LIGHTHOUSES.length)];
+      burst(lh.x + (Math.random() - 0.5) * 500, lh.y - 340 - Math.random() * 160,
+        ["#ffd166", "#ef476f", "#8fd0a8", "#7fd8c9"][Math.floor(Math.random() * 4)], 26, 200);
+    }
+    if (state.victoryTimer <= 0) state.screen = "victory";
+  }
+  state.saveTimer += dt;
+  if (state.saveTimer > 12) { state.saveTimer = 0; saveGame(); }
+}
+
+function updateStorm(dt) {
+  if (state.storm > 0) {
+    state.storm -= dt;
+    if (state.storm <= 0) toast("The sandstorm spends itself. The lamps still burn.");
+    return;
+  }
+  state.stormTimer -= dt;
+  if (state.stormTimer <= 0) {
+    state.storm = 18;
+    state.stormTimer = 95 + Math.random() * 50;
+    toast("A sandstorm rolls over the dried sea — shelter by a hull or keep driving");
+  }
+}
+
+function inputVector() {
+  const k = state.keys;
+  let x = 0, y = 0;
+  if (k.has("a") || k.has("arrowleft")) x -= 1;
+  if (k.has("d") || k.has("arrowright")) x += 1;
+  if (k.has("w") || k.has("arrowup")) y -= 1;
+  if (k.has("s") || k.has("arrowdown")) y += 1;
+  const len = Math.hypot(x, y) || 1;
+  return { x: x / len, y: y / len, active: x !== 0 || y !== 0 };
+}
+
+function updateWalking(dt) {
+  const input = inputVector();
+  const run = state.keys.has("shift");
+  const speed = run ? 348 : 238;
+  const targetVx = input.active ? input.x * speed : 0;
+  const targetVy = input.active ? input.y * speed : 0;
+  const blend = 1 - Math.pow(0.0001, dt);
+  state.player.vx += (targetVx - state.player.vx) * blend;
+  state.player.vy += (targetVy - state.player.vy) * blend;
+  if (input.active) state.player.angle = Math.atan2(input.y, input.x);
+  state.player.x += state.player.vx * dt;
+  state.player.y += state.player.vy * dt;
+  clampToWorld(state.player);
+  collide(state.player, 22);
+  if (input.active && Math.random() < dt * 7) {
+    spawnParticle(state.player.x, state.player.y + 4, "rgba(232,205,155,0.5)", 30, 5);
+  }
+}
+
+function updateCart(dt) {
+  const cart = state.cart;
+  const k = state.keys;
+  const sail = state.upgrades.sail;
+  const wheels = state.upgrades.wheels;
+  const maxSpeed = 438 + sail * 46;
+  const windPush = Math.max(0, Math.cos(cart.angle - state.windAngle));
+  let accel = 0;
+  if (k.has("w") || k.has("arrowup")) accel += 215 + wheels * 34;
+  if (k.has("s") || k.has("arrowdown")) accel -= cart.speed > 12 ? 330 : 120;
+  accel += windPush * (46 + sail * 30) * (cart.speed > -20 ? 1 : 0);
+  if (k.has("shift")) accel += 190 + windPush * 170;
+  if (k.has(" ")) accel -= Math.sign(cart.speed) * 460;
+  cart.speed += accel * dt;
+  cart.speed *= Math.pow(k.has(" ") ? 0.12 : 0.62, dt);
+  cart.speed = clamp(cart.speed, -130, maxSpeed + (k.has("shift") ? 130 : 0));
+
+  const steer = (k.has("a") || k.has("arrowleft") ? -1 : 0) +
+    (k.has("d") || k.has("arrowright") ? 1 : 0);
+  const turnRate = (0.92 + wheels * 0.14) * clamp(Math.abs(cart.speed) / 240, 0.22, 1);
+  cart.angle += steer * turnRate * dt * Math.sign(cart.speed || 1);
+  if (steer !== 0 && Math.abs(cart.speed) > 260 && Math.random() < dt * 22) {
+    spawnParticle(cart.x, cart.y + 18, "rgba(240,214,165,0.75)", 90, 9);
+  }
+  rollCart(dt);
+}
+
+function rollCart(dt) {
+  const cart = state.cart;
+  const grip = 2.1 + state.upgrades.wheels * 0.85;
+  const targetVx = Math.cos(cart.angle) * cart.speed;
+  const targetVy = Math.sin(cart.angle) * cart.speed * 0.86;
+  const blend = 1 - Math.exp(-grip * dt);
+  cart.vx += (targetVx - cart.vx) * blend;
+  cart.vy += (targetVy - cart.vy) * blend;
+  cart.x += cart.vx * dt;
+  cart.y += cart.vy * dt;
+  cart.wheel += (cart.speed * dt) / 21;
+  clampToWorld(cart);
+  collide(cart, 46);
+  state.player.x = cart.x;
+  state.player.y = cart.y;
+  state.player.angle = cart.angle;
+  if (Math.abs(cart.speed) > 130 && Math.random() < dt * 26) {
+    spawnParticle(cart.x - Math.cos(cart.angle) * 60, cart.y + 20,
+      "rgba(238,214,168,0.55)", 70, 11);
+  }
+  if (state.waypoint && Math.hypot(state.waypoint.x - cart.x, state.waypoint.y - cart.y) < 90) {
+    state.waypoint = null;
+    toast("Waypoint reached");
+  }
+}
+
+function clampToWorld(body) {
+  body.x = clamp(body.x, 130, WORLD.w - 130);
+  body.y = clamp(body.y, 150, WORLD.h - 120);
+}
+
+function collide(body, radius) {
+  const obstacles = [];
+  for (const lh of LIGHTHOUSES) obstacles.push([lh.x, lh.y, 58]);
+  for (const p of props) {
+    if (p.radius > 0 && Math.abs(p.x - body.x) < 140 && Math.abs(p.y - body.y) < 140) {
+      obstacles.push([p.x, p.y, p.radius * p.scale]);
+    }
+  }
+  for (const [ox, oy, orr] of obstacles) {
+    const dx = body.x - ox, dy = (body.y - oy) * 1.5;
+    const d = Math.hypot(dx, dy);
+    const min = orr + radius;
+    if (d > 0.01 && d < min) {
+      body.x = ox + (dx / d) * min;
+      body.y = oy + (dy / d) * min / 1.5;
+      if (body === state.cart) state.cart.speed *= 0.72;
+    }
+  }
+}
+
+function collectShells() {
+  const reach = 52 + state.upgrades.lantern * 18;
+  for (const shell of SHELLS) {
+    if (state.shellsFound.has(shell.id)) continue;
+    if (Math.hypot(shell.x - state.player.x, shell.y - state.player.y) < reach) {
+      state.shellsFound.add(shell.id);
+      state.shells++;
+      audio.chime();
+      burst(shell.x, shell.y - 10, "#ffd166", 16, 110);
+      toast(`Tide shell gathered (${state.shellsFound.size}/24)`);
+      saveGame();
+    }
+  }
+}
+
+function updatePrompt() {
+  if (state.dialogue || state.showMap || state.showUpgrades) { state.prompt = null; return; }
+  const lamp = nearestLamp();
+  if (lamp && !state.lit.has(lamp.id)) {
+    state.prompt = `F — light the ${lamp.name}`;
+    return;
+  }
+  if (!state.driving) {
+    const npc = nearestNpc();
+    if (npc) { state.prompt = `E — talk to ${npc.name}`; return; }
+    const cartDist = Math.hypot(state.cart.x - state.player.x, state.cart.y - state.player.y);
+    if (cartDist < 150) { state.prompt = "E — board the sail-cart"; return; }
+  } else {
+    state.prompt = null;
+    return;
+  }
+  state.prompt = null;
+}
+
+function updateCamera(dt) {
+  const focus = state.driving ? state.cart : state.player;
+  const lookX = state.driving ? state.cart.vx * 0.32 : state.player.vx * 0.18;
+  const lookY = state.driving ? state.cart.vy * 0.32 : state.player.vy * 0.18;
+  const blend = 1 - Math.exp(-3.4 * dt);
+  state.camera.x += (focus.x + lookX - state.camera.x) * blend;
+  state.camera.y += (focus.y + lookY - 40 - state.camera.y) * blend;
+  const halfW = view.w / 2 / state.camera.zoom;
+  const halfH = view.h / 2 / state.camera.zoom;
+  state.camera.x = clamp(state.camera.x, Math.min(halfW, WORLD.w / 2), Math.max(WORLD.w - halfW, WORLD.w / 2));
+  state.camera.y = clamp(state.camera.y, Math.min(halfH, WORLD.h / 2), Math.max(WORLD.h - halfH, WORLD.h / 2));
+}
+
+function updateCrabs(dt) {
+  for (const crab of crabs) {
+    const dx = crab.x - state.player.x, dy = crab.y - state.player.y;
+    const d = Math.hypot(dx, dy);
+    if (d < 150) crab.angle = Math.atan2(dy, dx);
+    else if (Math.random() < dt * 0.24) crab.angle += (Math.random() - 0.5) * 1.7;
+    const speed = crab.speed * (d < 150 ? 3.1 : 1);
+    crab.x += Math.cos(crab.angle) * speed * dt;
+    crab.y += Math.sin(crab.angle) * speed * dt * 0.8;
+    crab.x = clamp(crab.x, 160, WORLD.w - 160);
+    crab.y = clamp(crab.y, 180, WORLD.h - 160);
+  }
+}
+
+function updateBirds(dt) {
+  state.birdTimer -= dt;
+  if (state.birdTimer <= 0 && state.screen === "play") {
+    state.birdTimer = 13 + Math.random() * 12;
+    const fromLeft = Math.random() < 0.5;
+    const y = state.camera.y - 320 + Math.random() * 420;
+    for (let i = 0; i < 7; i++) {
+      state.birds.push({
+        x: state.camera.x + (fromLeft ? -900 : 900) - i * 46 * (fromLeft ? 1 : -1),
+        y: y + Math.abs(i - 3) * 26,
+        vx: (fromLeft ? 1 : -1) * (128 + Math.random() * 30),
+        phase: Math.random() * 6,
+      });
+    }
+  }
+  for (const bird of state.birds) bird.x += bird.vx * dt;
+  state.birds = state.birds.filter((b) => Math.abs(b.x - state.camera.x) < 1500);
+}
+
+// ---------------------------------------------------------------- particles
+function spawnParticle(x, y, color, spread, size) {
+  state.particles.push({
+    x, y,
+    vx: (Math.random() - 0.5) * spread,
+    vy: -Math.random() * spread * 0.55,
+    life: 0, maxLife: 0.7 + Math.random() * 0.9,
+    color, size: size * (0.6 + Math.random() * 0.9),
+  });
+}
+
+function burst(x, y, color, count, spread) {
+  for (let i = 0; i < count; i++) {
+    const a = Math.random() * Math.PI * 2;
+    const v = spread * (0.3 + Math.random() * 0.9);
+    state.particles.push({
+      x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 60,
+      life: 0, maxLife: 0.8 + Math.random() * 1.1, color, size: 3 + Math.random() * 5,
+    });
+  }
+}
+
+function seedDustTrail() {
+  for (let i = 0; i < 46; i++) {
+    const back = i * 13;
+    state.particles.push({
+      x: state.cart.x - Math.cos(state.cart.angle) * back + (Math.random() - 0.5) * 46,
+      y: state.cart.y + 20 - Math.sin(state.cart.angle) * back * 0.6 + (Math.random() - 0.5) * 22,
+      vx: -40 - Math.random() * 50, vy: -14 - Math.random() * 26,
+      life: Math.random() * 0.7, maxLife: 1.5,
+      color: "rgba(240,216,170,0.5)", size: 9 + Math.random() * 15,
+    });
+  }
+}
+
+function updateParticles(dt) {
+  for (const p of state.particles) {
+    p.life += dt;
+    p.x += p.vx * dt;
+    p.y += p.vy * dt;
+    p.vy += 66 * dt;
+    p.vx *= Math.pow(0.4, dt);
+  }
+  state.particles = state.particles.filter((p) => p.life < p.maxLife);
+}
+
+// ---------------------------------------------------------------- render
+function nightFactor(dayT) {
+  if (dayT < 0.22 || dayT > 0.86) return 1;
+  if (dayT < 0.32) return 1 - (dayT - 0.22) / 0.1;
+  if (dayT > 0.74) return (dayT - 0.74) / 0.12;
+  return 0;
+}
+
+function render() {
+  g.setTransform(view.dpr, 0, 0, view.dpr, 0, 0);
+  g.fillStyle = "#2f8296";
+  g.fillRect(0, 0, view.w, view.h);
+  const night = nightFactor(state.dayT);
+  const zoom = state.camera.zoom;
+  const camX = state.camera.x, camY = state.camera.y;
+
+  g.save();
+  g.translate(view.w / 2, view.h / 2);
+  g.scale(zoom, zoom);
+  g.translate(-camX, -camY);
+
+  // Terrain window.
+  const viewW = view.w / zoom, viewH = view.h / zoom;
+  const tx = camX - viewW / 2, ty = camY - viewH / 2;
+  g.drawImage(terrain,
+    tx * TERRAIN_SCALE, ty * TERRAIN_SCALE, viewW * TERRAIN_SCALE, viewH * TERRAIN_SCALE,
+    tx, ty, viewW, viewH);
+
+  drawRouteLine();
+  if (state.waypoint) drawWaypoint();
+
+  for (const shell of SHELLS) {
+    if (state.shellsFound.has(shell.id)) continue;
+    if (Math.abs(shell.x - camX) < viewW / 2 + 90 && Math.abs(shell.y - camY) < viewH / 2 + 90) {
+      drawShell(g, shell, state.time, night);
+    }
+  }
+
+  // Y-sorted standees: props, landmarks, lamps, people, crabs, cart, courier.
+  const drawables = [];
+  for (const p of props) {
+    if (Math.abs(p.x - camX) < viewW / 2 + 190 && Math.abs(p.y - camY) < viewH / 2 + 240) {
+      drawables.push({ y: p.y, draw: () => drawProp(g, p, state.time) });
+    }
+  }
+  for (const lm of LANDMARKS) {
+    if (Math.abs(lm.x - camX) < viewW / 2 + 320 && Math.abs(lm.y - camY) < viewH / 2 + 360) {
+      drawables.push({ y: lm.y, draw: () => drawLandmark(g, lm, state.time) });
+    }
+  }
+  for (const lh of LIGHTHOUSES) {
+    if (Math.abs(lh.x - camX) < viewW / 2 + 760 && Math.abs(lh.y - camY) < viewH / 2 + 760) {
+      drawables.push({ y: lh.y, draw: () => drawLighthouse(g, lh, state.lit.has(lh.id), state.time, night) });
+    }
+  }
+  for (const npc of NPCS) {
+    if (Math.abs(npc.x - camX) < viewW / 2 + 160 && Math.abs(npc.y - camY) < viewH / 2 + 200) {
+      const questMarker = (npc.id === "mira" && state.parcel === "none") ||
+        (npc.id === "tovin" && state.parcel === "carrying");
+      drawables.push({
+        y: npc.y,
+        draw: () => drawPerson(g, npc.x, npc.y, {
+          coat: npc.coat, hat: npc.hat, angle: 0.7, time: state.time + npc.x,
+          name: npc.name, marker: questMarker,
+        }),
+      });
+    }
+  }
+  for (const crab of crabs) {
+    if (Math.abs(crab.x - camX) < viewW / 2 + 80 && Math.abs(crab.y - camY) < viewH / 2 + 80) {
+      drawables.push({ y: crab.y, draw: () => drawCrab(g, crab, state.time) });
+    }
+  }
+  drawables.push({
+    y: state.cart.y,
+    draw: () => {
+      drawSailCart(g, state.cart, state.time, state.windAngle);
+      if (state.driving) {
+        g.save();
+        g.translate(state.cart.x - 34, state.cart.y - 26);
+        g.scale(0.88, 0.88);
+        drawPerson(g, 0, 0, {
+          coat: "#17616e", hat: "#e9c46a", angle: state.cart.angle,
+          walk: state.player.walk, moving: false, time: state.time,
+        });
+        g.restore();
+      }
+    },
+  });
+  if (!state.driving) {
+    drawables.push({
+      y: state.player.y,
+      draw: () => drawPerson(g, state.player.x, state.player.y, {
+        coat: "#17616e", hat: "#e9c46a", angle: state.player.angle,
+        walk: state.player.walk, moving: state.player.moving,
+        lantern: night > 0.25 || state.upgrades.lantern > 0, time: state.time,
+      }),
+    });
+  }
+  drawables.sort((a, b) => a.y - b.y);
+  for (const d of drawables) d.draw();
+
+  drawParticles();
+  drawBirds();
+  if (night > 0.3) drawFireflies(night);
+  g.restore();
+
+  drawSkyTint(night);
+  // Place labels sit above the sky tint so they stay readable after dark.
+  g.save();
+  g.translate(view.w / 2, view.h / 2);
+  g.scale(zoom, zoom);
+  g.translate(-camX, -camY);
+  drawLabels(night);
+  g.restore();
+  if (state.storm > 0) drawStorm();
+  drawVignette();
+  if (state.screen === "play") drawObjectiveEdgeArrow();
+  drawHud(g, state, view);
+}
+
+function drawRouteLine() {
+  const next = LIGHTHOUSES.find((l) => !state.lit.has(l.id));
+  if (!next || state.screen === "title") return;
+  g.save();
+  g.strokeStyle = "rgba(217,138,31,0.55)";
+  g.lineWidth = 4.4;
+  g.setLineDash([4, 20]);
+  g.lineCap = "round";
+  g.lineDashOffset = -state.time * 46;
+  g.beginPath();
+  g.moveTo(state.player.x, state.player.y);
+  const mx = (state.player.x + next.x) / 2;
+  const my = (state.player.y + next.y) / 2 - 130;
+  g.quadraticCurveTo(mx, my, next.x, next.y);
+  g.stroke();
+  g.restore();
+  // Bouncing marker over the objective lamp.
+  const my2 = next.y - 396 + Math.sin(state.time * 3) * 9;
+  g.fillStyle = "#ffd166";
+  g.strokeStyle = "#7a4a12"; g.lineWidth = 2.4;
+  g.beginPath();
+  g.moveTo(next.x, my2 + 22); g.lineTo(next.x + 15, my2); g.lineTo(next.x, my2 - 22); g.lineTo(next.x - 15, my2);
+  g.closePath(); g.fill(); g.stroke();
+}
+
+function drawWaypoint() {
+  const { x, y } = state.waypoint;
+  const pulse = 26 + Math.sin(state.time * 4) * 6;
+  g.strokeStyle = "rgba(239,71,111,0.9)";
+  g.lineWidth = 3.4;
+  g.beginPath(); g.ellipse(x, y, pulse, pulse * 0.42, 0, 0, Math.PI * 2); g.stroke();
+  g.fillStyle = "#ef476f";
+  g.beginPath();
+  g.moveTo(x, y - 58 + Math.sin(state.time * 4) * 5);
+  g.lineTo(x + 13, y - 30); g.lineTo(x, y - 38); g.lineTo(x - 13, y - 30);
+  g.closePath(); g.fill();
+}
+
+function drawLabels(night) {
+  g.textAlign = "center";
+  for (const lh of LIGHTHOUSES) {
+    const d = Math.hypot(lh.x - state.player.x, lh.y - state.player.y);
+    const isNext = LIGHTHOUSES.find((l) => !state.lit.has(l.id))?.id === lh.id;
+    if (d > 780 && !isNext) continue;
+    if (Math.abs(lh.x - state.camera.x) > view.w / state.camera.zoom) continue;
+    g.font = "700 20px Georgia, serif";
+    const label = state.lit.has(lh.id) ? `${lh.name} ✦` : lh.name;
+    const w = g.measureText(label).width + 26;
+    g.fillStyle = "rgba(20,40,48,0.72)";
+    g.beginPath();
+    g.roundRect(lh.x - w / 2, lh.y - 452, w, 32, 16);
+    g.fill();
+    g.fillStyle = state.lit.has(lh.id) ? "#ffd166" : "#f7ead2";
+    g.fillText(label, lh.x, lh.y - 429);
+  }
+  for (const lm of LANDMARKS) {
+    const d = Math.hypot(lm.x - state.player.x, lm.y - state.player.y);
+    if (d > 620) continue;
+    g.font = "italic 600 16.5px Georgia, serif";
+    g.fillStyle = night > 0.5 ? "rgba(247,234,210,0.9)" : "rgba(74,52,32,0.85)";
+    g.fillText(lm.name, lm.x, lm.y + 44);
+  }
+  // Biome name drifts in when you cross into new country.
+  const biome = biomeAt(state.player.x, state.player.y);
+  if (biome.id !== state.lastBiome && state.screen === "play" && !state.shot) {
+    if (state.lastBiome) toast(`— ${biome.name} —`);
+    state.lastBiome = biome.id;
+  }
+}
+
+function drawParticles() {
+  for (const p of state.particles) {
+    const alpha = 1 - p.life / p.maxLife;
+    g.globalAlpha = Math.max(0, alpha);
+    g.fillStyle = p.color;
+    g.beginPath(); g.arc(p.x, p.y, p.size, 0, Math.PI * 2); g.fill();
+  }
+  g.globalAlpha = 1;
+}
+
+function drawBirds() {
+  g.strokeStyle = "rgba(38,54,64,0.85)";
+  g.lineWidth = 3.2;
+  g.lineCap = "round";
+  for (const bird of state.birds) {
+    const flap = Math.sin(state.time * 9 + bird.phase) * 8;
+    g.beginPath();
+    g.moveTo(bird.x - 15, bird.y + flap);
+    g.quadraticCurveTo(bird.x - 5, bird.y - 5, bird.x, bird.y);
+    g.quadraticCurveTo(bird.x + 5, bird.y - 5, bird.x + 15, bird.y + flap);
+    g.stroke();
+  }
+}
+
+function drawFireflies(night) {
+  g.save();
+  g.globalCompositeOperation = "lighter";
+  for (let i = 0; i < 42; i++) {
+    const seed = i * 137.5;
+    const x = state.camera.x + Math.sin(seed + state.time * 0.24) * 620;
+    const y = state.camera.y + Math.cos(seed * 1.7 + state.time * 0.19) * 380;
+    const twinkle = 0.35 + 0.65 * Math.abs(Math.sin(state.time * 1.8 + seed));
+    g.fillStyle = `rgba(255,224,140,${0.5 * night * twinkle})`;
+    g.beginPath(); g.arc(x, y, 3.2, 0, Math.PI * 2); g.fill();
+  }
+  g.restore();
+}
+
+function drawSkyTint(night) {
+  const t = state.dayT;
+  // Warm wash at the golden edges of the day.
+  const golden = Math.max(0, 1 - Math.abs(t - 0.7) / 0.1) + Math.max(0, 1 - Math.abs(t - 0.29) / 0.07);
+  if (golden > 0) {
+    g.fillStyle = `rgba(255,150,70,${0.13 * Math.min(1, golden)})`;
+    g.fillRect(0, 0, view.w, view.h);
+  }
+  if (night > 0) {
+    g.fillStyle = `rgba(16,28,64,${0.54 * night})`;
+    g.fillRect(0, 0, view.w, view.h);
+    // Stars, seeded to the screen so they hold still as the world moves.
+    for (let i = 0; i < 130; i++) {
+      const x = ((i * 733) % 1280) / 1280 * view.w;
+      const y = ((i * 389) % 520) / 800 * view.h;
+      const twinkle = 0.4 + 0.6 * Math.abs(Math.sin(state.time * 1.4 + i));
+      g.fillStyle = `rgba(255,250,230,${0.8 * night * twinkle})`;
+      g.beginPath(); g.arc(x, y, i % 9 === 0 ? 2.2 : 1.3, 0, Math.PI * 2); g.fill();
+    }
+    // Moon.
+    const mx = view.w - 170, my = 118;
+    g.save(); g.globalCompositeOperation = "lighter";
+    const halo = g.createRadialGradient(mx, my, 0, mx, my, 90);
+    halo.addColorStop(0, `rgba(240,244,255,${0.4 * night})`);
+    halo.addColorStop(1, "rgba(240,244,255,0)");
+    g.fillStyle = halo;
+    g.beginPath(); g.arc(mx, my, 90, 0, Math.PI * 2); g.fill();
+    g.restore();
+    g.fillStyle = `rgba(246,248,255,${0.95 * night})`;
+    g.beginPath(); g.arc(mx, my, 27, 0, Math.PI * 2); g.fill();
+    g.fillStyle = `rgba(200,210,230,${0.5 * night})`;
+    g.beginPath(); g.arc(mx - 9, my - 6, 6, 0, Math.PI * 2); g.fill();
+    g.beginPath(); g.arc(mx + 10, my + 9, 4.4, 0, Math.PI * 2); g.fill();
+    // Lantern light around the courier, punched back through the dark.
+    if (state.screen === "play") {
+      const sx = view.w / 2 + (state.player.x - state.camera.x) * state.camera.zoom;
+      const sy = view.h / 2 + (state.player.y - state.camera.y) * state.camera.zoom;
+      const radius = (190 + state.upgrades.lantern * 60) * state.camera.zoom;
+      g.save(); g.globalCompositeOperation = "lighter";
+      const glow = g.createRadialGradient(sx, sy - 30, 0, sx, sy - 30, radius);
+      glow.addColorStop(0, `rgba(255,196,100,${0.34 * night})`);
+      glow.addColorStop(1, "rgba(255,196,100,0)");
+      g.fillStyle = glow;
+      g.beginPath(); g.arc(sx, sy - 30, radius, 0, Math.PI * 2); g.fill();
+      g.restore();
+    }
+  }
+}
+
+function drawStorm() {
+  g.fillStyle = "rgba(214,164,96,0.34)";
+  g.fillRect(0, 0, view.w, view.h);
+  g.strokeStyle = "rgba(255,226,170,0.5)";
+  g.lineWidth = 2.2;
+  g.lineCap = "round";
+  const windX = Math.cos(state.windAngle), windY = Math.sin(state.windAngle);
+  for (let i = 0; i < 90; i++) {
+    const speed = 620 + (i % 7) * 90;
+    const travel = (state.time * speed + i * 977) % (view.w + 500);
+    const x = -250 + travel;
+    const y = ((i * 613) % Math.round(view.h)) + Math.sin(state.time * 3 + i) * 22;
+    g.beginPath();
+    g.moveTo(x, y);
+    g.lineTo(x + windX * 74, y + windY * 30);
+    g.stroke();
+  }
+}
+
+function drawVignette() {
+  const grad = g.createRadialGradient(
+    view.w / 2, view.h / 2, Math.min(view.w, view.h) * 0.42,
+    view.w / 2, view.h / 2, Math.max(view.w, view.h) * 0.74);
+  grad.addColorStop(0, "rgba(20,32,40,0)");
+  grad.addColorStop(1, "rgba(20,32,40,0.3)");
+  g.fillStyle = grad;
+  g.fillRect(0, 0, view.w, view.h);
+}
+
+function drawObjectiveEdgeArrow() {
+  const next = LIGHTHOUSES.find((l) => !state.lit.has(l.id));
+  if (!next) return;
+  const sx = view.w / 2 + (next.x - state.camera.x) * state.camera.zoom;
+  const sy = view.h / 2 + (next.y - 120 - state.camera.y) * state.camera.zoom;
+  if (sx > 30 && sx < view.w - 30 && sy > -60 && sy < view.h - 30) return;
+  const cx = clamp(sx, 56, view.w - 56);
+  const cy = clamp(sy, 150, view.h - 110);
+  const angle = Math.atan2(sy - view.h / 2, sx - view.w / 2);
+  g.save();
+  g.translate(cx, cy);
+  g.fillStyle = "rgba(20,40,48,0.85)";
+  g.beginPath(); g.arc(0, 0, 25, 0, Math.PI * 2); g.fill();
+  g.strokeStyle = "#ffd166"; g.lineWidth = 2;
+  g.beginPath(); g.arc(0, 0, 25, 0, Math.PI * 2); g.stroke();
+  g.rotate(angle);
+  g.fillStyle = "#ffd166";
+  g.beginPath(); g.moveTo(15, 0); g.lineTo(-9, -8.4); g.lineTo(-4, 0); g.lineTo(-9, 8.4);
+  g.closePath(); g.fill();
+  g.restore();
+}
+
+function clamp(v, lo, hi) {
+  return Math.max(lo, Math.min(hi, v));
+}
+
+// ---------------------------------------------------------------- loop
+let last = performance.now();
+function frame(now) {
+  const dt = Math.min(0.05, (now - last) / 1000);
+  last = now;
+  update(dt);
+  render();
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
