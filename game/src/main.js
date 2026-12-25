@@ -5,8 +5,13 @@
 
 import {
   WORLD, LIGHTHOUSES, LANDMARKS, NPCS, SHELLS, START, CART_START,
+  RELICS, LETTERS, RACES, HOUSES, STALLS, BOATS, BUNTING, TOWNSFOLK,
   generateProps, generateCrabs, biomeAt,
 } from "./world.js";
+import {
+  drawHouse, drawStall, drawBoat, drawBunting, drawTownsfolk,
+  drawGiantCrab, drawLeviathan, drawRelic, drawRaceGate, drawTideChannels,
+} from "./expansion.js";
 import { paintTerrain, TERRAIN_SCALE } from "./terrain.js";
 import {
   drawProp, drawLandmark, drawLighthouse, drawPerson, drawSailCart,
@@ -47,6 +52,15 @@ const state = {
   waypoint: null,
   parcel: "none", // none | carrying | delivered
   pippaRewarded: false,
+  mount: { x: 4160, y: 3420, angle: -0.6, speed: 0 },
+  riding: false,
+  leviathan: { x: 2100, y: 1250, angle: 0.2 },
+  relicsFound: new Set(),
+  letterStage: 0, // index into LETTERS
+  letterCarrying: false,
+  race: null, // { id, gate, startedAt }
+  raceBest: {},
+  showJournal: false,
   talkedTo: new Set(),
   hasSave: false,
   titleButtons: [],
@@ -139,19 +153,21 @@ function handleKeyPress(key) {
   if (key === "p") { state.paused = !state.paused; return; }
   if (key === "o") { toast(audio.toggleMute() ? "Sound off" : "Sound on"); return; }
   if (state.paused) return;
-  if (key === "m" || key === "tab") { state.showMap = !state.showMap; state.showUpgrades = false; return; }
-  if (key === "u") { state.showUpgrades = !state.showUpgrades; state.showMap = false; return; }
+  if (key === "m" || key === "tab") { state.showMap = !state.showMap; state.showUpgrades = false; state.showJournal = false; return; }
+  if (key === "u") { state.showUpgrades = !state.showUpgrades; state.showMap = false; state.showJournal = false; return; }
+  if (key === "j") { state.showJournal = !state.showJournal; state.showMap = false; state.showUpgrades = false; return; }
   if (key === "escape") {
-    state.showMap = false; state.showUpgrades = false; state.dialogue = null;
+    state.showMap = false; state.showUpgrades = false; state.showJournal = false; state.dialogue = null;
     return;
   }
   if (state.showUpgrades && ["1", "2", "3"].includes(key)) {
     buyUpgrade(UPGRADE_DEFS[Number(key) - 1]);
     return;
   }
-  if (state.showMap || state.showUpgrades) return;
+  if (state.showMap || state.showUpgrades || state.showJournal) return;
   if (key === "e") interact();
   if (key === "f") lightNearestLamp();
+  if (key === "r") toggleMount();
 }
 
 function handleClick(mx, my) {
@@ -206,6 +222,13 @@ function resetGame() {
   state.upgrades = { sail: 0, wheels: 0, lantern: 0 };
   state.parcel = "none";
   state.pippaRewarded = false;
+  state.mount = { x: 4160, y: 3420, angle: -0.6, speed: 0 };
+  state.riding = false;
+  state.relicsFound = new Set();
+  state.letterStage = 0;
+  state.letterCarrying = false;
+  state.race = null;
+  state.raceBest = {};
   state.talkedTo = new Set();
   state.dayT = 0.4;
   state.waypoint = null;
@@ -225,6 +248,12 @@ function saveGame() {
       upgrades: state.upgrades,
       parcel: state.parcel,
       pippaRewarded: state.pippaRewarded,
+      mount: { x: state.mount.x, y: state.mount.y, angle: state.mount.angle },
+      riding: state.riding,
+      relicsFound: [...state.relicsFound],
+      letterStage: state.letterStage,
+      letterCarrying: state.letterCarrying,
+      raceBest: state.raceBest,
       dayT: state.dayT,
     }));
     state.hasSave = true;
@@ -247,6 +276,12 @@ function loadGame() {
     state.upgrades = save.upgrades;
     state.parcel = save.parcel;
     state.pippaRewarded = Boolean(save.pippaRewarded);
+    if (save.mount) state.mount = { ...save.mount, speed: 0 };
+    state.riding = Boolean(save.riding);
+    state.relicsFound = new Set(save.relicsFound || []);
+    state.letterStage = save.letterStage || 0;
+    state.letterCarrying = Boolean(save.letterCarrying);
+    state.raceBest = save.raceBest || {};
     state.dayT = save.dayT ?? 0.4;
     return true;
   } catch { return false; }
@@ -280,8 +315,36 @@ function nearestLamp(maxDist = 170) {
   return best;
 }
 
+function toggleMount() {
+  if (state.driving || state.dialogue) return;
+  if (state.riding) {
+    state.riding = false;
+    state.player.x = state.mount.x - 90;
+    state.player.y = state.mount.y + 46;
+    state.mount.speed = 0;
+    toast("You slide down Brine's shell. She waits, patient as a harbour.");
+    saveGame();
+    return;
+  }
+  const d = Math.hypot(state.mount.x - state.player.x, state.mount.y - state.player.y);
+  if (d < 210) {
+    state.riding = true;
+    audio.sailFlap();
+    toast("Riding Brine the giant salt crab — WASD to scuttle, Shift to surge, R to dismount");
+  } else {
+    // Whistle: Brine comes scuttling across the salt to the courier.
+    state.mount.x = state.player.x + 150;
+    state.mount.y = state.player.y + 60;
+    state.mount.angle = Math.atan2(state.player.y - state.mount.y, state.player.x - state.mount.x);
+    burst(state.mount.x, state.mount.y, "#f4845f", 22, 150);
+    toast("You whistle. Brine comes scuttling — press R again to ride");
+  }
+  saveGame();
+}
+
 function interact() {
   if (state.dialogue) { advanceDialogue(); return; }
+  if (state.riding) { toggleMount(); return; }
   if (!state.driving) {
     const npc = nearestNpc();
     if (npc) {
@@ -311,6 +374,26 @@ function advanceDialogue() {
   if (!d) return;
   if (d.line < d.npc.lines.length - 1) { d.line++; return; }
   state.dialogue = null;
+  // The letter chain: six undelivered letters, carried in order.
+  const letter = LETTERS[state.letterStage];
+  if (letter && !state.letterCarrying && d.npc.id === letter.from) {
+    state.letterCarrying = true;
+    const reader = NPCS.find((n) => n.id === letter.to);
+    toast(`Letter taken: carry ${letter.item} to ${reader.name} (${state.letterStage + 1}/6)`);
+    saveGame();
+    return;
+  }
+  if (letter && state.letterCarrying && d.npc.id === letter.to) {
+    state.letterCarrying = false;
+    state.letterStage++;
+    state.shells += 4;
+    audio.chime();
+    toast(state.letterStage >= LETTERS.length
+      ? "Last letter delivered — the dried sea has no undelivered mail. +4 shells"
+      : `Delivered ${letter.item} — +4 shells. ${LETTERS.length - state.letterStage} letters remain`);
+    saveGame();
+    return;
+  }
   // Side quests resolve as the conversation ends.
   if (d.npc.id === "mira" && state.parcel === "none") {
     state.parcel = "carrying";
@@ -370,6 +453,7 @@ function update(dt) {
   updateParticles(dt);
   updateCrabs(dt);
   updateBirds(dt);
+  updateLeviathan(dt);
   if (state.screen === "title") {
     state.camera.x = 4450 + Math.sin(state.time * 0.07) * 260;
     state.camera.y = 3020 + Math.cos(state.time * 0.05) * 120;
@@ -385,8 +469,9 @@ function update(dt) {
 
   if (state.shot) {
     // Screenshot scenes hold their composition; only weather and wildlife move.
-  } else if (!state.dialogue && !state.showMap && !state.showUpgrades) {
+  } else if (!state.dialogue && !state.showMap && !state.showUpgrades && !state.showJournal) {
     if (state.driving) updateCart(dt);
+    else if (state.riding) updateMount(dt);
     else updateWalking(dt);
   } else if (state.driving) {
     state.cart.speed *= Math.pow(0.4, dt);
@@ -394,11 +479,15 @@ function update(dt) {
   }
   state.player.moving = state.driving
     ? Math.abs(state.cart.speed) > 24
-    : Math.hypot(state.player.vx, state.player.vy) > 24;
-  if (state.player.moving) state.player.walk += dt * (state.driving ? 4 : 11);
+    : state.riding
+      ? Math.abs(state.mount.speed) > 24
+      : Math.hypot(state.player.vx, state.player.vy) > 24;
+  if (state.player.moving) state.player.walk += dt * (state.driving || state.riding ? 4 : 11);
 
   if (!state.shot) {
     collectShells();
+    collectRelics();
+    updateRaces();
     updatePrompt();
     updateCamera(dt);
   }
@@ -461,6 +550,97 @@ function updateWalking(dt) {
   }
 }
 
+function updateMount(dt) {
+  const input = inputVector();
+  const surge = state.keys.has("shift");
+  const topSpeed = surge ? 640 : 470;
+  if (input.active) {
+    const targetAngle = Math.atan2(input.y, input.x);
+    let turn = targetAngle - state.mount.angle;
+    while (turn > Math.PI) turn -= Math.PI * 2;
+    while (turn < -Math.PI) turn += Math.PI * 2;
+    state.mount.angle += clamp(turn, -2.6 * dt, 2.6 * dt);
+    state.mount.speed += (topSpeed - state.mount.speed) * Math.min(1, dt * 2.2);
+  } else {
+    state.mount.speed *= Math.pow(0.08, dt);
+  }
+  state.mount.x += Math.cos(state.mount.angle) * state.mount.speed * dt;
+  state.mount.y += Math.sin(state.mount.angle) * state.mount.speed * dt * 0.86;
+  clampToWorld(state.mount);
+  collide(state.mount, 72);
+  state.player.x = state.mount.x;
+  state.player.y = state.mount.y - 30;
+  state.player.angle = state.mount.angle;
+  if (Math.abs(state.mount.speed) > 180 && Math.random() < dt * 20) {
+    spawnParticle(state.mount.x - Math.cos(state.mount.angle) * 90,
+      state.mount.y + 34, "rgba(240,214,165,0.6)", 110, 12);
+  }
+}
+
+function updateLeviathan(dt) {
+  if (state.shot) return;
+  // The Dust Leviathan circles the salt flats on a slow, wide gyre.
+  const cx = 2400, cy = 1850, rx = 1750, ry = 1050;
+  const a = state.time * 0.016 + 1.2;
+  const nx = cx + Math.cos(a) * rx;
+  const ny = cy + Math.sin(a) * ry;
+  state.leviathan.angle = Math.atan2(ny - state.leviathan.y, nx - state.leviathan.x);
+  state.leviathan.x = nx;
+  state.leviathan.y = ny;
+  void dt;
+}
+
+function collectRelics() {
+  for (const relic of RELICS) {
+    if (state.relicsFound.has(relic.id)) continue;
+    if (Math.hypot(relic.x - state.player.x, relic.y - state.player.y) < 64) {
+      state.relicsFound.add(relic.id);
+      state.shells += 2;
+      audio.chime();
+      burst(relic.x, relic.y - 20, "#9fe8e0", 26, 170);
+      toast(`Atlas relic found: ${relic.name} (${state.relicsFound.size}/12) — +2 shells`);
+      saveGame();
+    }
+  }
+}
+
+function updateRaces() {
+  if (!state.driving) return;
+  const cart = state.cart;
+  if (!state.race) {
+    for (const race of RACES) {
+      const [gx, gy] = race.gates[0];
+      if (Math.hypot(gx - cart.x, gy - cart.y) < 92 && Math.abs(cart.speed) > 60) {
+        state.race = { id: race.id, gate: 1, startedAt: state.time };
+        toast(`${race.name} — drive the gates in order! Par ${race.par}s`);
+        audio.chime();
+        return;
+      }
+    }
+    return;
+  }
+  const race = RACES.find((r) => r.id === state.race.id);
+  const [gx, gy] = race.gates[state.race.gate];
+  if (Math.hypot(gx - cart.x, gy - cart.y) < 96) {
+    burst(gx, gy - 60, "#ffd166", 24, 190);
+    state.race.gate++;
+    audio.chime();
+    if (state.race.gate >= race.gates.length) {
+      const elapsed = state.time - state.race.startedAt;
+      const best = state.raceBest[race.id];
+      const isBest = !best || elapsed < best;
+      if (isBest) state.raceBest[race.id] = elapsed;
+      const reward = elapsed <= race.par ? 8 : 4;
+      state.shells += reward;
+      toast(`${race.name} finished in ${elapsed.toFixed(1)}s${isBest ? " — new best!" : ""} +${reward} shells`);
+      state.race = null;
+      saveGame();
+    } else {
+      toast(`Gate ${state.race.gate} of ${race.gates.length} — ${(state.time - state.race.startedAt).toFixed(1)}s`);
+    }
+  }
+}
+
 function updateCart(dt) {
   const cart = state.cart;
   const k = state.keys;
@@ -472,6 +652,9 @@ function updateCart(dt) {
   if (k.has("w") || k.has("arrowup")) accel += 215 + wheels * 34;
   if (k.has("s") || k.has("arrowdown")) accel -= cart.speed > 12 ? 330 : 120;
   accel += windPush * (46 + sail * 30) * (cart.speed > -20 ? 1 : 0);
+  // The Leviathan's slipstream: sail in its shadow and the wind doubles.
+  const levDist = Math.hypot(state.leviathan.x - cart.x, state.leviathan.y - cart.y);
+  if (levDist < 620 && cart.speed > 40) accel += 150;
   if (k.has("shift")) accel += 190 + windPush * 170;
   if (k.has(" ")) accel -= Math.sign(cart.speed) * 460;
   cart.speed += accel * dt;
@@ -555,7 +738,8 @@ function collectShells() {
 }
 
 function updatePrompt() {
-  if (state.dialogue || state.showMap || state.showUpgrades) { state.prompt = null; return; }
+  if (state.dialogue || state.showMap || state.showUpgrades || state.showJournal) { state.prompt = null; return; }
+  if (state.riding) { state.prompt = null; return; }
   const lamp = nearestLamp();
   if (lamp && !state.lit.has(lamp.id)) {
     state.prompt = `F — light the ${lamp.name}`;
@@ -565,7 +749,9 @@ function updatePrompt() {
     const npc = nearestNpc();
     if (npc) { state.prompt = `E — talk to ${npc.name}`; return; }
     const cartDist = Math.hypot(state.cart.x - state.player.x, state.cart.y - state.player.y);
-    if (cartDist < 150) { state.prompt = "E — board the sail-cart"; return; }
+    if (cartDist < 150) { state.prompt = "E — board the sail-cart · R — ride Brine"; return; }
+    const mountDist = Math.hypot(state.mount.x - state.player.x, state.mount.y - state.player.y);
+    if (mountDist < 210) { state.prompt = "R — ride Brine the giant salt crab"; return; }
   } else {
     state.prompt = null;
     return;
@@ -574,9 +760,13 @@ function updatePrompt() {
 }
 
 function updateCamera(dt) {
-  const focus = state.driving ? state.cart : state.player;
-  const lookX = state.driving ? state.cart.vx * 0.32 : state.player.vx * 0.18;
-  const lookY = state.driving ? state.cart.vy * 0.32 : state.player.vy * 0.18;
+  const focus = state.driving ? state.cart : state.riding ? state.mount : state.player;
+  const lookX = state.driving ? state.cart.vx * 0.32
+    : state.riding ? Math.cos(state.mount.angle) * state.mount.speed * 0.3
+    : state.player.vx * 0.18;
+  const lookY = state.driving ? state.cart.vy * 0.32
+    : state.riding ? Math.sin(state.mount.angle) * state.mount.speed * 0.3
+    : state.player.vy * 0.18;
   const blend = 1 - Math.exp(-3.4 * dt);
   state.camera.x += (focus.x + lookX - state.camera.x) * blend;
   state.camera.y += (focus.y + lookY - 40 - state.camera.y) * blend;
@@ -693,13 +883,22 @@ function render() {
     tx * TERRAIN_SCALE, ty * TERRAIN_SCALE, viewW * TERRAIN_SCALE, viewH * TERRAIN_SCALE,
     tx, ty, viewW, viewH);
 
+  drawTideChannels(g, state.time, state.lit.size / LIGHTHOUSES.length, night);
+  drawCloudShadows(camX, camY, viewW, viewH);
   drawRouteLine();
   if (state.waypoint) drawWaypoint();
+  drawRaceGates();
 
   for (const shell of SHELLS) {
     if (state.shellsFound.has(shell.id)) continue;
     if (Math.abs(shell.x - camX) < viewW / 2 + 90 && Math.abs(shell.y - camY) < viewH / 2 + 90) {
       drawShell(g, shell, state.time, night);
+    }
+  }
+  for (const relic of RELICS) {
+    if (state.relicsFound.has(relic.id)) continue;
+    if (Math.abs(relic.x - camX) < viewW / 2 + 110 && Math.abs(relic.y - camY) < viewH / 2 + 110) {
+      drawRelic(g, relic, state.time, night);
     }
   }
 
@@ -722,8 +921,11 @@ function render() {
   }
   for (const npc of NPCS) {
     if (Math.abs(npc.x - camX) < viewW / 2 + 160 && Math.abs(npc.y - camY) < viewH / 2 + 200) {
+      const letter = LETTERS[state.letterStage];
       const questMarker = (npc.id === "mira" && state.parcel === "none") ||
-        (npc.id === "tovin" && state.parcel === "carrying");
+        (npc.id === "tovin" && state.parcel === "carrying") ||
+        (letter && !state.letterCarrying && npc.id === letter.from) ||
+        (letter && state.letterCarrying && npc.id === letter.to);
       drawables.push({
         y: npc.y,
         draw: () => drawPerson(g, npc.x, npc.y, {
@@ -738,6 +940,44 @@ function render() {
       drawables.push({ y: crab.y, draw: () => drawCrab(g, crab, state.time) });
     }
   }
+  // Ember Port town life: houses, stalls, boats and wandering townsfolk.
+  for (const house of HOUSES) {
+    if (Math.abs(house.x - camX) < viewW / 2 + 220 && Math.abs(house.y - camY) < viewH / 2 + 260) {
+      drawables.push({ y: house.y, draw: () => drawHouse(g, house, state.time, night) });
+    }
+  }
+  for (const stall of STALLS) {
+    if (Math.abs(stall.x - camX) < viewW / 2 + 180 && Math.abs(stall.y - camY) < viewH / 2 + 200) {
+      drawables.push({ y: stall.y, draw: () => drawStall(g, stall, state.time) });
+    }
+  }
+  for (const boat of BOATS) {
+    if (Math.abs(boat.x - camX) < viewW / 2 + 260 && Math.abs(boat.y - camY) < viewH / 2 + 300) {
+      drawables.push({ y: boat.y, draw: () => drawBoat(g, boat, state.time) });
+    }
+  }
+  for (const folk of TOWNSFOLK) {
+    if (Math.abs(folk.x - camX) < viewW / 2 + 220 && Math.abs(folk.y - camY) < viewH / 2 + 220) {
+      drawables.push({ y: folk.y, draw: () => drawTownsfolk(g, folk, state.time) });
+    }
+  }
+  // Brine the giant crab, with the courier in the saddle when riding.
+  drawables.push({
+    y: state.mount.y,
+    draw: () => {
+      drawGiantCrab(g, state.mount, state.time, state.riding);
+      if (state.riding) {
+        g.save();
+        g.translate(state.mount.x - 6, state.mount.y - 108);
+        g.scale(0.92, 0.92);
+        drawPerson(g, 0, 0, {
+          coat: "#17616e", hat: "#e9c46a", angle: state.mount.angle,
+          walk: state.player.walk, moving: false, time: state.time,
+        });
+        g.restore();
+      }
+    },
+  });
   drawables.push({
     y: state.cart.y,
     draw: () => {
@@ -754,7 +994,7 @@ function render() {
       }
     },
   });
-  if (!state.driving) {
+  if (!state.driving && !state.riding) {
     drawables.push({
       y: state.player.y,
       draw: () => drawPerson(g, state.player.x, state.player.y, {
@@ -767,6 +1007,14 @@ function render() {
   drawables.sort((a, b) => a.y - b.y);
   for (const d of drawables) d.draw();
 
+  if (Math.abs(4360 - camX) < viewW / 2 + 700 && Math.abs(3210 - camY) < viewH / 2 + 500) {
+    drawBunting(g, BUNTING, state.time);
+  }
+  // The Dust Leviathan swims above everything, trailing storm-dust.
+  if (Math.abs(state.leviathan.x - camX) < viewW / 2 + 760 &&
+      Math.abs(state.leviathan.y - camY) < viewH / 2 + 620) {
+    drawLeviathan(g, state.leviathan, state.time);
+  }
   drawParticles();
   drawBirds();
   if (night > 0.3) drawFireflies(night);
@@ -784,6 +1032,36 @@ function render() {
   drawVignette();
   if (state.screen === "play") drawObjectiveEdgeArrow();
   drawHud(g, state, view);
+}
+
+function drawCloudShadows(camX, camY, viewW, viewH) {
+  // Slow cloud shadows drifting over the salt, so the ground breathes.
+  g.fillStyle = "rgba(80,90,110,0.13)";
+  for (let i = 0; i < 7; i++) {
+    const drift = (state.time * (14 + i * 3) + i * 1400) % (WORLD.w + 1200) - 600;
+    const x = drift;
+    const y = 500 + ((i * 613) % 3000) + Math.sin(state.time * 0.05 + i) * 60;
+    if (Math.abs(x - camX) > viewW / 2 + 520 || Math.abs(y - camY) > viewH / 2 + 320) continue;
+    for (const [ox, oy, r] of [[0, 0, 300], [-190, 40, 200], [200, 30, 220], [40, -60, 180]]) {
+      g.beginPath();
+      g.ellipse(x + ox, y + oy, r, r * 0.42, 0, 0, Math.PI * 2);
+      g.fill();
+    }
+  }
+}
+
+function drawRaceGates() {
+  for (const race of RACES) {
+    race.gates.forEach(([gx, gy], i) => {
+      if (Math.abs(gx - state.camera.x) > view.w / state.camera.zoom / 2 + 240) return;
+      if (Math.abs(gy - state.camera.y) > view.h / state.camera.zoom / 2 + 280) return;
+      const racing = state.race && state.race.id === race.id;
+      const active = racing ? state.race.gate === i : i === 0;
+      const done = racing && i < state.race.gate;
+      const label = i === 0 ? race.name.toUpperCase() : `GATE ${i + 1}`;
+      drawRaceGate(g, gx, gy, state.time, active, done, label);
+    });
+  }
 }
 
 function drawRouteLine() {
@@ -903,7 +1181,7 @@ function drawSkyTint(night) {
     g.fillRect(0, 0, view.w, view.h);
   }
   if (night > 0) {
-    g.fillStyle = `rgba(16,28,64,${0.54 * night})`;
+    g.fillStyle = `rgba(13,24,62,${0.64 * night})`;
     g.fillRect(0, 0, view.w, view.h);
     // Stars, seeded to the screen so they hold still as the world moves.
     for (let i = 0; i < 130; i++) {
@@ -913,6 +1191,33 @@ function drawSkyTint(night) {
       g.fillStyle = `rgba(255,250,230,${0.8 * night * twinkle})`;
       g.beginPath(); g.arc(x, y, i % 9 === 0 ? 2.2 : 1.3, 0, Math.PI * 2); g.fill();
     }
+    // Aurora over the dried sea, brighter with every lamp lit: the tide
+    // remembering itself in the sky.
+    const auroraStrength = night * (0.35 + 0.65 * (state.lit.size / LIGHTHOUSES.length));
+    g.save();
+    g.globalCompositeOperation = "lighter";
+    for (let band = 0; band < 3; band++) {
+      const hues = ["rgba(80,255,190,", "rgba(90,200,255,", "rgba(190,120,255,"];
+      g.beginPath();
+      for (let x = -40; x <= view.w + 40; x += 40) {
+        const y = 70 + band * 44 +
+          Math.sin(x * 0.004 + state.time * 0.35 + band * 1.7) * 34 +
+          Math.sin(x * 0.011 - state.time * 0.22) * 14;
+        x === -40 ? g.moveTo(x, y) : g.lineTo(x, y);
+      }
+      for (let x = view.w + 40; x >= -40; x -= 40) {
+        const y = 150 + band * 44 +
+          Math.sin(x * 0.004 + state.time * 0.35 + band * 1.7) * 34;
+        g.lineTo(x, y);
+      }
+      g.closePath();
+      const grad = g.createLinearGradient(0, 40 + band * 44, 0, 190 + band * 44);
+      grad.addColorStop(0, `${hues[band]}${0.38 * auroraStrength})`);
+      grad.addColorStop(1, `${hues[band]}0)`);
+      g.fillStyle = grad;
+      g.fill();
+    }
+    g.restore();
     // Moon.
     const mx = view.w - 170, my = 118;
     g.save(); g.globalCompositeOperation = "lighter";

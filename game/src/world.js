@@ -100,6 +100,92 @@ export const SHELLS = [
   [2820, 2620], [3220, 2920], [2520, 3220], [1820, 3080], [1260, 2980], [760, 3320],
 ].map(([x, y], i) => ({ id: i, x, y }));
 
+// Twelve lost atlas pages: the cartographer's own relics, one per landmark
+// cluster. Gathering them fills the journal and pays out in shells.
+export const RELICS = [
+  { name: "Page of Currents", x: 2110, y: 905 },
+  { name: "Page of Coral Songs", x: 585, y: 1110 },
+  { name: "Page of the Mirror Sky", x: 2815, y: 2475 },
+  { name: "Page of the Sunken Bell", x: 945, y: 2810 },
+  { name: "Page of the Broken Crown", x: 2415, y: 3235 },
+  { name: "Page of Glass Light", x: 4315, y: 835 },
+  { name: "Page of Singing Stones", x: 3365, y: 1585 },
+  { name: "Page of the Salt Piano", x: 1815, y: 2185 },
+  { name: "Page of Anchors", x: 3115, y: 2985 },
+  { name: "Page of the Tide Clock", x: 4115, y: 2585 },
+  { name: "Page of the Wind Harp", x: 3615, y: 415 },
+  { name: "Page of Ember Market", x: 4345, y: 3115 },
+].map((r, i) => ({ id: i, ...r }));
+
+// Six letters the dried sea never delivered. The courier carries each one
+// from its writer to its reader, in order, across the whole map.
+export const LETTERS = [
+  { from: "noor", to: "brack", item: "Captain Noor's harbour log" },
+  { from: "brack", to: "fen", item: "Sister Brack's wreck-reading" },
+  { from: "fen", to: "pippa", item: "Old Fen's coral cutting" },
+  { from: "pippa", to: "tovin", item: "Pippa's shell tally" },
+  { from: "tovin", to: "mira", item: "Tovin's bottled storm-sound" },
+  { from: "mira", to: "noor", item: "Mira's new sail plan" },
+];
+
+// Three sail-cart checkpoint races: drive the glowing gates in order,
+// beat the par time, and the harbour pays in shells.
+export const RACES = [
+  { id: "harbour", name: "Harbour Dash", par: 55, gates: [
+    [4520, 3060], [4750, 2720], [4880, 2280], [4720, 1900], [4480, 1620]] },
+  { id: "coral", name: "Coral Slalom", par: 60, gates: [
+    [1250, 1420], [1020, 1120], [760, 900], [560, 620], [820, 420]] },
+  { id: "salt", name: "Salt Psalm Sprint", par: 58, gates: [
+    [1720, 2320], [1980, 2180], [2260, 2240], [2400, 2520], [2180, 2720]] },
+];
+
+// Ember Port is a living town now: fourteen houses with lit windows,
+// eight striped market stalls, five beached boats and strings of bunting
+// over the plaza. Coordinates cluster around the Ember Market landmark.
+export const HOUSES = [
+  [3980, 3020, "#c8553d"], [4120, 2960, "#2a9d8f"], [4460, 3000, "#e9c46a"],
+  [4620, 3080, "#577590"], [4780, 3000, "#bc6c25"], [3920, 3220, "#577590"],
+  [4060, 3380, "#bc6c25"], [4520, 3360, "#c8553d"], [4700, 3300, "#2a9d8f"],
+  [4860, 3220, "#e9c46a"], [4180, 3520, "#2a9d8f"], [4400, 3560, "#577590"],
+  [4640, 3520, "#c8553d"], [4880, 3480, "#bc6c25"],
+].map(([x, y, roof], i) => ({ id: i, x, y, roof, scale: 0.9 + (i % 4) * 0.14 }));
+
+export const STALLS = [
+  [4200, 3100, "#c8553d"], [4330, 3060, "#2a9d8f"], [4460, 3120, "#e9c46a"],
+  [4150, 3230, "#577590"], [4410, 3250, "#ef6f9c"], [4280, 3340, "#bc6c25"],
+  [4550, 3200, "#2a9d8f"], [4050, 3130, "#e9c46a"],
+].map(([x, y, awning], i) => ({ id: i, x, y, awning }));
+
+export const BOATS = [
+  [4920, 2820, "#c8553d"], [4980, 3020, "#2a9d8f"], [4900, 3380, "#577590"],
+  [3820, 3420, "#bc6c25"], [3720, 3180, "#e9c46a"],
+].map(([x, y, hull], i) => ({ id: i, x, y, hull, flip: i % 2 ? -1 : 1 }));
+
+export const BUNTING = [
+  [[4060, 3000], [4460, 3000]], [[4120, 3140], [4550, 3140]],
+  [[4200, 3320], [4620, 3320]], [[3980, 3200], [4060, 3380]],
+  [[4460, 3000], [4780, 3000]],
+];
+
+// Eighteen townsfolk wander the port plaza, market and dockside.
+export const TOWNSFOLK = Array.from({ length: 18 }, (_, i) => ({
+  id: i,
+  x: 4020 + ((i * 173) % 760),
+  y: 3040 + ((i * 211) % 440),
+  coat: ["#c8553d", "#2a9d8f", "#577590", "#bc6c25", "#5e548e", "#52796f"][i % 6],
+  hat: ["#f2cc8f", "#cad2c5", "#e0b1cb", "#f4a261"][i % 4],
+  phase: i * 1.37,
+  range: 60 + (i % 5) * 26,
+}));
+
+// Tide channels: the routes the returning water will take, drawn as
+// ribbons that widen and brighten with every lamp lit.
+export const TIDE_CHANNELS = [
+  [[5200, 2700], [4700, 2820], [4300, 3060], [3900, 3300], [3300, 3180], [2750, 2550]],
+  [[0, 1500], [620, 2050], [1150, 2350], [1750, 2250], [2380, 1820], [3050, 1650], [3950, 1750], [4600, 2050], [5200, 1900]],
+  [[940, 0], [940, 720], [1150, 1250], [1500, 1900], [1750, 2600], [1380, 3120], [880, 3400], [700, 3800]],
+];
+
 export const START = { x: 4300, y: 3320 };
 export const CART_START = { x: 4385, y: 3365, angle: -0.5 };
 

@@ -23,6 +23,7 @@ export function paintTerrain() {
   paintGroundDetail(g, rnd);
   paintTidePools(g, rnd);
   paintLampRoad(g);
+  paintPortTown(g, rnd);
   paintLandmarkAprons(g);
   return c;
 }
@@ -168,6 +169,61 @@ function paintLandmarkAprons(g) {
     g.fillStyle = grad;
     g.beginPath(); g.arc(lm.x, lm.y, 170, 0, Math.PI * 2); g.fill();
   }
+}
+
+function paintPortTown(g, rnd) {
+  // Ember Port plaza: a great cobbled compass rose the market gathers on,
+  // with a plank dock running east to the beached boats.
+  const cx = 4360, cy = 3210;
+  const plaza = g.createRadialGradient(cx, cy, 0, cx, cy, 470);
+  plaza.addColorStop(0, "rgba(222,196,150,0.95)");
+  plaza.addColorStop(0.8, "rgba(210,178,128,0.85)");
+  plaza.addColorStop(1, "rgba(210,178,128,0)");
+  g.fillStyle = plaza;
+  g.beginPath(); g.ellipse(cx, cy, 500, 360, 0, 0, Math.PI * 2); g.fill();
+  // Cobble rings and spokes.
+  g.strokeStyle = "rgba(146,112,70,0.5)";
+  for (const r of [110, 200, 300, 410]) {
+    g.lineWidth = 5;
+    g.beginPath(); g.ellipse(cx, cy, r, r * 0.72, 0, 0, Math.PI * 2); g.stroke();
+  }
+  g.lineWidth = 4;
+  for (let i = 0; i < 12; i++) {
+    const a = (i / 12) * Math.PI * 2;
+    g.beginPath();
+    g.moveTo(cx + Math.cos(a) * 60, cy + Math.sin(a) * 44);
+    g.lineTo(cx + Math.cos(a) * 440, cy + Math.sin(a) * 320);
+    g.stroke();
+  }
+  // The compass star at the plaza heart, in harbour red and gold.
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * Math.PI * 2;
+    const len = i % 2 === 0 ? 96 : 58;
+    g.fillStyle = i % 2 === 0 ? "rgba(200,85,61,0.8)" : "rgba(233,196,106,0.85)";
+    g.beginPath();
+    g.moveTo(cx + Math.cos(a) * len, cy + Math.sin(a) * len * 0.72);
+    g.lineTo(cx + Math.cos(a + 0.3) * 26, cy + Math.sin(a + 0.3) * 19);
+    g.lineTo(cx + Math.cos(a - 0.3) * 26, cy + Math.sin(a - 0.3) * 19);
+    g.closePath(); g.fill();
+  }
+  for (let i = 0; i < 900; i++) {
+    const a = rnd() * Math.PI * 2, r = Math.sqrt(rnd()) * 450;
+    const x = cx + Math.cos(a) * r, y = cy + Math.sin(a) * r * 0.72;
+    g.fillStyle = `rgba(120,88,52,${0.08 + rnd() * 0.14})`;
+    g.beginPath(); g.ellipse(x, y, 7 + rnd() * 12, 4 + rnd() * 6, rnd() * 3, 0, Math.PI * 2); g.fill();
+  }
+  // Plank dock to the east boats.
+  g.save();
+  g.translate(4760, 3140);
+  g.rotate(0.12);
+  g.fillStyle = "#a98467";
+  g.fillRect(-40, -46, 420, 92);
+  g.strokeStyle = "rgba(90,60,40,0.65)"; g.lineWidth = 4;
+  for (let x = -40; x <= 380; x += 42) {
+    g.beginPath(); g.moveTo(x, -46); g.lineTo(x, 46); g.stroke();
+  }
+  g.strokeRect(-40, -46, 420, 92);
+  g.restore();
 }
 
 export function hexA(hex, alpha) {

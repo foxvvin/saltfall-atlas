@@ -3,7 +3,10 @@
 // Everything is drawn in screen space after the world, so screenshots of the
 // game show its map, task and route alongside the character and landmarks.
 
-import { WORLD, BIOMES, LIGHTHOUSES, LANDMARKS, NPCS, ROAD } from "./world.js";
+import {
+  WORLD, BIOMES, LIGHTHOUSES, LANDMARKS, NPCS, ROAD,
+  RELICS, LETTERS, RACES, HOUSES,
+} from "./world.js";
 import { roundRect } from "./actors.js";
 
 const INK = "#f7ead2";
@@ -20,6 +23,7 @@ export function drawHud(g, state, view) {
   if (state.dialogue) drawDialogue(g, state, view);
   if (state.toast && state.toast.until > state.time) drawToast(g, state, view);
   if (state.showUpgrades) drawUpgrades(g, state, view);
+  if (state.showJournal) drawJournal(g, state, view);
   if (state.screen === "victory") drawVictory(g, state, view);
   if (state.paused) drawPaused(g, view);
 }
@@ -35,7 +39,7 @@ function panel(g, x, y, w, h, r = 16) {
 function drawQuestCard(g, state) {
   const lit = state.lit.size;
   const next = LIGHTHOUSES.find((l) => !state.lit.has(l.id));
-  panel(g, 18, 18, 348, 118);
+  panel(g, 18, 18, 372, 146);
   g.textAlign = "left"; g.textBaseline = "alphabetic";
   g.fillStyle = GOLD;
   g.font = "700 13px Georgia, serif";
@@ -51,7 +55,7 @@ function drawQuestCard(g, state) {
     g.fillText(`${lit} of 7 lamps lit  ·  ${d} m to the ${bearing}`, 36, 100);
     // Direction arrow, turning with the bearing to the lamp.
     const a = Math.atan2(next.y - state.player.y, next.x - state.player.x);
-    g.save(); g.translate(332, 66); g.rotate(a);
+    g.save(); g.translate(356, 66); g.rotate(a);
     g.fillStyle = GOLD;
     g.beginPath(); g.moveTo(16, 0); g.lineTo(-10, -9); g.lineTo(-5, 0); g.lineTo(-10, 9);
     g.closePath(); g.fill();
@@ -66,6 +70,24 @@ function drawQuestCard(g, state) {
     g.fillStyle = state.lit.has(lh.id) ? GOLD : "rgba(247,234,210,0.28)";
     g.beginPath(); g.arc(42 + i * 24, 120, 6.4, 0, Math.PI * 2); g.fill();
   });
+  // Secondary errands line: letters, relics, races — the living world.
+  g.font = "600 13.5px Georgia, serif";
+  g.fillStyle = "#9fe8e0";
+  const lettersDone = state.letterStage;
+  const racesDone = Object.keys(state.raceBest || {}).length;
+  g.fillText(
+    `✉ letters ${lettersDone}/6  ·  ❖ relics ${state.relicsFound.size}/12  ·  ⚑ races ${racesDone}/3  ·  J journal`,
+    36, 146);
+  if (state.race) {
+    const race = RACES.find((r) => r.id === state.race.id);
+    g.fillStyle = GOLD;
+    g.font = "700 15px Georgia, serif";
+    g.textAlign = "center";
+    g.fillText(
+      `⚑ ${race.name} — gate ${state.race.gate + 1}/${race.gates.length} · ${(state.time - state.race.startedAt).toFixed(1)}s (par ${race.par}s)`,
+      640, 44);
+    g.textAlign = "left";
+  }
 }
 
 function compassName(angle) {
@@ -83,8 +105,11 @@ function drawMinimap(g, state, view) {
   g.fillStyle = "#2f8296"; g.fillRect(x, y, w, h);
   for (const b of [BIOMES[1], BIOMES[0], BIOMES[2], BIOMES[3], BIOMES[4]]) {
     g.fillStyle = b.ground;
-    roundRect(g, x + b.x * sx, y + b.y * sy, b.w * sx, b.h * sy, 26);
+    g.beginPath();
+    g.ellipse(x + (b.x + b.w / 2) * sx, y + (b.y + b.h / 2) * sy,
+      (b.w / 2) * sx, (b.h / 2) * sy, 0, 0, Math.PI * 2);
     g.fill();
+    g.strokeStyle = "rgba(122,84,44,0.45)"; g.lineWidth = 1.4; g.stroke();
   }
   // The lamp road, then the gold route still to travel.
   g.strokeStyle = "rgba(122,84,44,0.65)"; g.lineWidth = 2.4;
@@ -133,7 +158,7 @@ function drawStatusBar(g, state, view) {
   g.textAlign = "left";
   g.fillStyle = INK;
   g.font = "600 15.5px Georgia, serif";
-  const mode = state.driving ? "Sail-cart" : "On foot";
+  const mode = state.driving ? "Sail-cart" : state.riding ? "Riding Brine" : "On foot";
   const wind = compassName(state.windAngle);
   const clock = state.storm > 0 ? "Sandstorm!" : dayPhaseName(state.dayT);
   g.fillText(`${mode}  ·  wind to the ${wind}  ·  ${clock}`, 36, y + 27);
@@ -236,6 +261,61 @@ function drawUpgrades(g, state, view) {
   g.fillText("U or Esc — close", view.w / 2, y + h - 18);
 }
 
+function drawJournal(g, state, view) {
+  g.fillStyle = "rgba(10,24,30,0.55)";
+  g.fillRect(0, 0, view.w, view.h);
+  const w = 620, h = 520, x = (view.w - w) / 2, y = (view.h - h) / 2;
+  panel(g, x, y, w, h, 22);
+  g.textAlign = "center";
+  g.fillStyle = GOLD;
+  g.font = "700 29px Georgia, serif";
+  g.fillText("Courier's Journal", view.w / 2, y + 50);
+  g.font = "italic 15.5px Georgia, serif";
+  g.fillStyle = "#cfe3dd";
+  g.fillText("Everything the dried sea asks of its lamp courier", view.w / 2, y + 78);
+  const letter = LETTERS[state.letterStage];
+  const rows = [
+    ["✦ The Seven Lamps", `${state.lit.size} / 7 lit`,
+      state.lit.size >= 7 ? "All burn. The tide remembers." : "Follow the gold route on the atlas."],
+    ["✉ Undelivered Letters", `${state.letterStage} / 6 delivered`,
+      letter
+        ? state.letterCarrying
+          ? `Carrying ${letter.item} — deliver it.`
+          : `Next: ask ${NPCS.find((n) => n.id === letter.from).name}.`
+        : "Every letter home at last."],
+    ["❖ Lost Atlas Pages", `${state.relicsFound.size} / 12 found`,
+      "Teal-glowing pages hide by the landmarks."],
+    ["⚑ Sail-Cart Races", `${Object.keys(state.raceBest || {}).length} / 3 finished`,
+      RACES.map((r) => `${r.name}${state.raceBest[r.id] ? ` ${state.raceBest[r.id].toFixed(1)}s` : ""}`).join(" · ")],
+    ["🐚 Tide Shells", `${state.shellsFound.size} / 24 gathered`,
+      "Spend them at Mira's workshop (U)."],
+    ["🦀 Brine, Giant Salt Crab", state.riding ? "Riding now" : "Press R to whistle & ride",
+      "Faster than the cart off-road. Shift to surge."],
+    ["🐋 The Dust Leviathan", "Circling the salt flats",
+      "Sail in its shadow for a doubled wind."],
+  ];
+  rows.forEach(([title, count, note], i) => {
+    const rowY = y + 104 + i * 56;
+    g.fillStyle = "rgba(247,234,210,0.07)";
+    roundRect(g, x + 28, rowY, w - 56, 48, 13); g.fill();
+    g.textAlign = "left";
+    g.fillStyle = INK;
+    g.font = "700 17.5px Georgia, serif";
+    g.fillText(title, x + 46, rowY + 22);
+    g.font = "13.5px Georgia, serif";
+    g.fillStyle = "#9fc4bb";
+    g.fillText(note, x + 46, rowY + 40);
+    g.textAlign = "right";
+    g.fillStyle = GOLD;
+    g.font = "700 15.5px Georgia, serif";
+    g.fillText(count, x + w - 46, rowY + 29);
+  });
+  g.textAlign = "center";
+  g.fillStyle = "#9fc4bb";
+  g.font = "14px Georgia, serif";
+  g.fillText("J or Esc — close the journal", view.w / 2, y + h - 16);
+}
+
 function drawFullMap(g, state, view) {
   g.fillStyle = "rgba(10,24,30,0.62)";
   g.fillRect(0, 0, view.w, view.h);
@@ -258,12 +338,48 @@ function drawFullMap(g, state, view) {
   const sx = mapW / WORLD.w, sy = mapH / WORLD.h;
   g.save();
   roundRect(g, mapX, mapY, mapW, mapH, 14); g.clip();
-  g.fillStyle = "#7fc4c9"; g.fillRect(mapX, mapY, mapW, mapH);
+  // Painted sea, then each biome as an organic inked landmass with a
+  // hand-drawn coastline, contour rings and its own little icons.
+  const seaGrad = g.createLinearGradient(mapX, mapY, mapX, mapY + mapH);
+  seaGrad.addColorStop(0, "#8fd0d4");
+  seaGrad.addColorStop(1, "#5aa7b4");
+  g.fillStyle = seaGrad; g.fillRect(mapX, mapY, mapW, mapH);
+  g.strokeStyle = "rgba(255,255,255,0.4)"; g.lineWidth = 2;
+  for (let i = 0; i < 26; i++) {
+    const wx = mapX + ((i * 211) % Math.round(mapW));
+    const wy = mapY + ((i * 167) % Math.round(mapH));
+    g.beginPath();
+    g.arc(wx, wy, 13, Math.PI * 0.15, Math.PI * 0.85);
+    g.stroke();
+  }
   for (const b of [BIOMES[1], BIOMES[0], BIOMES[2], BIOMES[3], BIOMES[4]]) {
-    g.fillStyle = b.ground;
-    roundRect(g, mapX + b.x * sx, mapY + b.y * sy, b.w * sx, b.h * sy, 54);
-    g.fill();
-    g.strokeStyle = "rgba(122,84,44,0.35)"; g.lineWidth = 1.6; g.stroke();
+    const bx = mapX + b.x * sx, by = mapY + b.y * sy;
+    const bw = b.w * sx, bh = b.h * sy;
+    const blob = (inset) => {
+      g.beginPath();
+      const pts = 14;
+      for (let i = 0; i <= pts; i++) {
+        const a = (i / pts) * Math.PI * 2;
+        const wobble = 1 + Math.sin(a * 3 + b.x * 0.01) * 0.055 + Math.cos(a * 5 + b.y * 0.01) * 0.035;
+        const px = bx + bw / 2 + Math.cos(a) * (bw / 2 - inset) * wobble;
+        const py = by + bh / 2 + Math.sin(a) * (bh / 2 - inset) * wobble;
+        i === 0 ? g.moveTo(px, py) : g.lineTo(px, py);
+      }
+      g.closePath();
+    };
+    blob(0);
+    g.fillStyle = b.ground; g.fill();
+    g.strokeStyle = "rgba(122,84,44,0.65)"; g.lineWidth = 2.4; g.stroke();
+    blob(16);
+    g.strokeStyle = "rgba(122,84,44,0.3)"; g.lineWidth = 1.6; g.stroke();
+    blob(34);
+    g.strokeStyle = "rgba(122,84,44,0.18)"; g.stroke();
+    // Biome icons scattered inside the landmass.
+    for (let i = 0; i < 9; i++) {
+      const ix = bx + bw * (0.16 + ((i * 37) % 68) / 100);
+      const iy = by + bh * (0.2 + ((i * 53) % 60) / 100);
+      drawBiomeIcon(g, b.id, ix, iy, 0.85);
+    }
   }
   // Lamp road and the remaining route.
   g.strokeStyle = "rgba(122,84,44,0.75)"; g.lineWidth = 3.4; g.lineJoin = "round";
@@ -325,6 +441,59 @@ function drawFullMap(g, state, view) {
     g.fillText(b.name.toUpperCase().split("").join(" "),
       mapX + b.label[0] * sx, mapY + b.label[1] * sy);
   }
+  // Relics still lost, race starts, the town and the Leviathan.
+  for (const relic of RELICS) {
+    if (state.relicsFound.has(relic.id)) continue;
+    const rx = mapX + relic.x * sx, ry = mapY + relic.y * sy;
+    g.fillStyle = "#2a9d8f";
+    g.save(); g.translate(rx, ry); g.rotate(0.6);
+    g.fillRect(-3.4, -4.6, 6.8, 9.2);
+    g.restore();
+  }
+  g.font = "700 12px Georgia, serif";
+  for (const race of RACES) {
+    const [gx, gy] = race.gates[0];
+    const rx = mapX + gx * sx, ry = mapY + gy * sy;
+    g.strokeStyle = "#7a4a12"; g.lineWidth = 2;
+    g.beginPath(); g.moveTo(rx, ry + 8); g.lineTo(rx, ry - 12); g.stroke();
+    g.fillStyle = "#c8553d";
+    g.beginPath(); g.moveTo(rx, ry - 12); g.lineTo(rx + 13, ry - 7); g.lineTo(rx, ry - 2);
+    g.closePath(); g.fill();
+    g.fillStyle = "#6b4e2e";
+    if (race.id === "harbour") {
+      g.textAlign = "right";
+      g.fillText(race.name, rx - 16, ry + 3);
+    } else {
+      g.textAlign = "left";
+      g.fillText(race.name, rx + 16, ry + 3);
+    }
+  }
+  // Ember Port houses as a little town cluster.
+  for (const house of HOUSES) {
+    const hx = mapX + house.x * sx, hy = mapY + house.y * sy;
+    g.fillStyle = house.roof;
+    g.beginPath();
+    g.moveTo(hx - 6, hy + 4); g.lineTo(hx, hy - 7); g.lineTo(hx + 6, hy + 4);
+    g.closePath(); g.fill();
+    g.fillStyle = "#f4ead2"; g.fillRect(hx - 4.6, hy + 4, 9.2, 6);
+  }
+  g.fillStyle = "#4a3428";
+  g.font = "700 13px Georgia, serif";
+  g.textAlign = "center";
+  g.fillText("Ember Port town", mapX + 4080 * sx, mapY + 3660 * sy);
+  // The Dust Leviathan, wherever it swims now.
+  const levX = mapX + state.leviathan.x * sx, levY = mapY + state.leviathan.y * sy;
+  g.save(); g.translate(levX, levY);
+  g.fillStyle = "rgba(90,113,137,0.9)";
+  g.beginPath(); g.ellipse(0, 0, 26, 10, 0, 0, Math.PI * 2); g.fill();
+  g.beginPath();
+  g.moveTo(-24, 0); g.lineTo(-40, -10); g.lineTo(-36, 8); g.closePath(); g.fill();
+  g.fillStyle = "#fff7e0";
+  g.beginPath(); g.arc(16, -2, 3, 0, Math.PI * 2); g.fill();
+  g.restore();
+  g.fillStyle = "#41576e";
+  g.font = "italic 700 12.5px Georgia, serif";
+  g.fillText("Dust Leviathan", levX, levY - 18);
   // The courier.
   const px = mapX + state.player.x * sx, py = mapY + state.player.y * sy;
   g.save(); g.translate(px, py); g.rotate(state.player.angle);
@@ -346,8 +515,42 @@ function drawFullMap(g, state, view) {
   g.font = "600 15.5px Georgia, serif";
   g.fillStyle = "#6b4e2e";
   g.fillText(
-    `${state.lit.size} of 7 lamps lit  ·  ${state.shellsFound.size} of 24 tide shells  ·  5 biomes  ·  14 landmarks  ·  M / Esc — close the atlas`,
+    `${state.lit.size}/7 lamps  ·  ${state.shellsFound.size}/24 shells  ·  ${state.relicsFound.size}/12 relics  ·  ${state.letterStage}/6 letters  ·  5 biomes  ·  14 landmarks  ·  3 races  ·  M / Esc — close`,
     view.w / 2, y + h - 30);
+}
+
+function drawBiomeIcon(g, biomeId, x, y, s) {
+  g.save(); g.translate(x, y); g.scale(s, s);
+  if (biomeId === "coral") {
+    g.strokeStyle = "#8a5a44"; g.lineWidth = 3; g.lineCap = "round";
+    g.beginPath(); g.moveTo(0, 10); g.lineTo(0, -4); g.stroke();
+    g.fillStyle = "#ff8fa3";
+    for (const [ox, oy, r] of [[0, -12, 10], [-9, -5, 7], [9, -5, 7]]) {
+      g.beginPath(); g.arc(ox, oy, r, 0, Math.PI * 2); g.fill();
+    }
+  } else if (biomeId === "glass") {
+    g.fillStyle = "#9fe8e0";
+    g.beginPath(); g.moveTo(-7, 10); g.lineTo(0, -16); g.lineTo(7, 10); g.closePath(); g.fill();
+    g.fillStyle = "rgba(255,255,255,0.6)";
+    g.beginPath(); g.moveTo(-7, 10); g.lineTo(0, -16); g.lineTo(0, 10); g.closePath(); g.fill();
+  } else if (biomeId === "wreck") {
+    g.strokeStyle = "#7f5539"; g.lineWidth = 3.4; g.lineCap = "round";
+    g.beginPath(); g.moveTo(0, 10); g.lineTo(0, -16); g.stroke();
+    g.fillStyle = "rgba(244,241,222,0.95)";
+    g.beginPath(); g.moveTo(2, -15); g.lineTo(14, -4); g.lineTo(2, -2); g.closePath(); g.fill();
+    g.fillStyle = "#7f5539";
+    g.beginPath(); g.moveTo(-13, 6); g.lineTo(13, 6); g.lineTo(7, 12); g.lineTo(-7, 12); g.closePath(); g.fill();
+  } else if (biomeId === "port") {
+    g.fillStyle = "#c8553d";
+    g.beginPath(); g.moveTo(-10, -2); g.lineTo(0, -13); g.lineTo(10, -2); g.closePath(); g.fill();
+    g.fillStyle = "#f4ead2"; g.fillRect(-7, -2, 14, 12);
+  } else {
+    // Salt spire.
+    g.fillStyle = "#ffffff";
+    g.beginPath(); g.moveTo(-6, 10); g.lineTo(1, -14); g.lineTo(7, 10); g.closePath(); g.fill();
+    g.strokeStyle = "rgba(160,130,80,0.7)"; g.lineWidth = 1.8; g.stroke();
+  }
+  g.restore();
 }
 
 function drawCompassRose(g, x, y, r) {
@@ -389,10 +592,10 @@ function drawTitle(g, state, view) {
   g.shadowBlur = 0; g.shadowOffsetY = 0;
   g.font = "italic 23px Georgia, serif";
   g.fillStyle = "#ffe9b8";
-  g.fillText("Light the 7 tide lighthouses across 5 biomes — on foot and by sail-cart", view.w / 2, 244);
+  g.fillText("Light 7 tide lighthouses across 5 biomes — on foot, by sail-cart, astride a giant crab", view.w / 2, 244);
   g.font = "17px Georgia, serif";
   g.fillStyle = "rgba(247,234,210,0.94)";
-  g.fillText("14 landmarks · 6 travellers · 24 tide shells · day, night and sandstorms", view.w / 2, 276);
+  g.fillText("A living port town · 6 letters · 3 races · 12 relics · 14 landmarks · a Dust Leviathan in the sky", view.w / 2, 276);
 
   const bw = 300, bh = 58, bx = (view.w - bw) / 2;
   const buttons = state.hasSave
@@ -412,9 +615,9 @@ function drawTitle(g, state, view) {
   }
   g.font = "15.5px Georgia, serif";
   g.fillStyle = "rgba(247,234,210,0.92)";
-  g.fillText("WASD / arrows — move · E — talk & board the cart · F — light a lamp · M — atlas · U — upgrades · click — set a waypoint",
+  g.fillText("WASD — move · E — talk & board · R — ride Brine · F — light a lamp · M — atlas · J — journal · U — upgrades",
     view.w / 2, view.h - 62);
-  g.fillText("Shift — run / catch a gust · Space — brake · wheel — zoom · P — pause", view.w / 2, view.h - 36);
+  g.fillText("Shift — run / gust / surge · Space — brake · click — waypoint · wheel — zoom · P — pause", view.w / 2, view.h - 36);
 }
 
 function drawVictory(g, state, view) {

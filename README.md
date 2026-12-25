@@ -4,28 +4,41 @@
 [![rank](https://make.fun/badge/best-open-world-game-20261224-0000/foxvvin/saltfall-atlas/rank.svg)](https://make.fun/bounty/best-open-world-game-20261224-0000)
 [![reward](https://make.fun/badge/best-open-world-game-20261224-0000/foxvvin/saltfall-atlas/reward.svg)](https://make.fun/bounty/best-open-world-game-20261224-0000)
 
-An open-world game about a sea that left. You are the lamp courier of the
-Dried Sea: cross it **on foot and by sail-cart**, follow the lamp road on
-your atlas, and relight the **7 tide lighthouses** before the tide forgets
-the way home.
+An open-world game about a sea that left — and is coming back. You are the
+lamp courier of the Dried Sea: cross it **on foot, by sail-cart and astride
+Brine the giant salt crab**, follow the lamp road on your atlas, deliver the
+letters the sea never did, race the checkpoint gates, and relight the
+**7 tide lighthouses** before the tide forgets the way home. Overhead, the
+**Dust Leviathan** swims the sandstorm sky; sail in its shadow and the wind
+doubles.
 
 ## The world, by the numbers
 
 - **1 open world**, 5200 × 3800, crossable end to end on foot or by vehicle
 - **7 tide lighthouses** in one quest chain, each with its own colours, beams and story
 - **5 biomes**: Coral Forest, Salt Flats, Glass Dunes, Shipwreck Graveyard, Lighthouse Port
+- **1 living port town**: Ember Port — 14 houses with lit windows and chimney
+  smoke, 8 striped market stalls, 5 beached boats, bunting over a cobbled
+  compass plaza, 18 wandering townsfolk
 - **14 named landmarks** — Whale Rib Arch, Coral Cathedral, Mirror Pool, Sunken Bell,
   Broken Crown, Glass Obelisk, Singing Stones, Salt Piano, Anchor Field, Tide Clock,
   Kelp Gallows, Ember Market, Wind Harp, the Cartographer's Stone
-- **6 travellers** with dialogue and side quests (a sailcloth delivery, a shell count)
-- **24 tide shells** to gather and spend on **3 upgrade lines** (sail, wheels, lantern)
-- **2 ways to travel**: walking with a lantern, and a wind-driven sail-cart with
-  drift, gusts, dust trails and a sail that answers the wind
-- **A living sky**: dawn, day, golden hour, dusk and night with stars and moon,
-  rotating lamp beams, fireflies, bird flocks, wandering salt crabs — and
-  **sandstorms** that roll over the flats
-- **An atlas that matches the world**: minimap with the gold route, plus a full
-  parchment map (M) naming every biome, landmark, traveller and lamp
+- **6 travellers** with dialogue, plus **6 undelivered letters** to carry
+  between them in order, and side quests (a sailcloth delivery, a shell count)
+- **3 sail-cart checkpoint races** — Harbour Dash, Coral Slalom, Salt Psalm
+  Sprint — timed gates, par times, best times saved
+- **12 lost atlas pages** (relics) hidden by the landmarks, **24 tide shells**
+  to gather and spend on **3 upgrade lines** (sail, wheels, lantern)
+- **3 ways to travel**: walking with a lantern, a wind-driven sail-cart with
+  drift and gusts, and **Brine, a rideable giant salt crab** who outruns the
+  cart off-road (R to whistle and ride)
+- **A living sky**: dawn, day, golden hour, dusk and night with stars, moon
+  and an **aurora that brightens with every lamp lit**; rotating lamp beams,
+  fireflies, bird flocks, wandering salt crabs, cloud shadows, **sandstorms**,
+  **tide channels** that widen as the water returns, and the Dust Leviathan
+- **An atlas that matches the world**: minimap with the gold route, a full
+  parchment map (M) with inked coastlines, biome icons, town, races, relics
+  and the Leviathan's position, plus a courier's journal (J) tracking every errand
 - **Procedural audio**: wind, a plucked pentatonic melody, shell chimes, lamp bells
 - **Autosave** in the browser; continue the crossing where you left it
 
@@ -33,12 +46,14 @@ the way home.
 
 | Key | Action |
 | --- | --- |
-| WASD / arrows | Walk, or steer and roll the sail-cart |
+| WASD / arrows | Walk, steer the sail-cart, or scuttle on Brine |
 | E | Talk to a traveller · board / leave the cart · continue dialogue |
+| R | Whistle for Brine · ride / dismount the giant crab |
 | F | Light a lighthouse |
-| Shift | Run · catch a gust in the cart |
+| Shift | Run · catch a gust in the cart · surge on Brine |
 | Space | Brake |
 | M / Tab | Open the parchment atlas |
+| J | Courier's journal — lamps, letters, relics, races |
 | U, then 1/2/3 | Mira's workshop upgrades |
 | Click | Set a waypoint · drag to look around · wheel to zoom |
 | P / O | Pause · sound on/off |
@@ -57,13 +72,14 @@ mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts
 
 ## Layout
 
-- `game/src/world.js` — biomes, lighthouses, landmarks, travellers, shells, prop generation
-- `game/src/terrain.js` — the painted dried sea: biome washes, salt cracks, tide pools, lamp road
+- `game/src/world.js` — biomes, lighthouses, landmarks, travellers, letters, races, relics, town, tide channels
+- `game/src/terrain.js` — the painted dried sea: biome washes, salt cracks, tide pools, lamp road, port plaza
 - `game/src/actors.js` — props, landmarks, lighthouses, people, crabs, the sail-cart
-- `game/src/hud.js` — quest card, minimap, parchment atlas, dialogue, upgrades, title
+- `game/src/expansion.js` — Ember Port town life, Brine the giant crab, the Dust Leviathan, relics, race gates, tide channels
+- `game/src/hud.js` — quest card, minimap, parchment atlas, journal, dialogue, upgrades, title
 - `game/src/audio.js` — procedural wind, melody, chimes and bells
 - `game/src/shots.js` — the deterministic scenes behind the entry screenshots
-- `game/src/main.js` — state, input, cart physics, quests, weather, saving, render loop
+- `game/src/main.js` — state, input, cart/mount physics, quests, races, weather, saving, render loop
 
 Entered in [make.fun's best open world game bounty](https://make.fun/bounty/best-open-world-game-20261224-0000).
 MIT licensed.
