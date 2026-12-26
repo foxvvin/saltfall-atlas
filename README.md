@@ -6,13 +6,16 @@
 
 An open-world game about a sea that left — and is coming back. You are the
 lamp courier of the Dried Sea: cross it **on foot, by sail-cart, astride
-Brine the giant salt crab and under a striped tide-balloon**, follow the
-lamp road on your atlas, deliver the letters the sea never did, race the
-checkpoint gates and the rival couriers, wake the **9 sky shrines** of the
-Returning Tide constellation, and relight the **7 tide lighthouses**
-before the tide forgets the way home. Overhead, the **Dust Leviathan**
-swims the sandstorm sky; sail in its shadow and the wind doubles. Pell
-the lantern spirit drifts at your shoulder the whole way.
+Brine the giant salt crab, under a striped tide-balloon and aboard a
+tide-skiff sailing the flooding channels**, follow the lamp road on your
+atlas, deliver the letters the sea never did, race the checkpoint gates
+and the rival couriers, wake the **9 sky shrines** of the Returning Tide
+constellation, ring the **8 drowned bells** to raise the returning sea,
+and relight the **7 tide lighthouses** before the tide forgets the way
+home. After dark **salt wraiths hunt your lantern** — flare it (Q) or
+shelter in a lit lamp's light. Overhead, the **Dust Leviathan** swims the
+sandstorm sky; sail in its shadow and the wind doubles. Pell the lantern
+spirit drifts at your shoulder the whole way.
 
 ## The world, by the numbers
 
@@ -34,12 +37,23 @@ the lantern spirit drifts at your shoulder the whole way.
 - **9 sky shrines** — crystal obelisks in rings of standing stones, joined
   on the atlas as the Returning Tide constellation; walk or fly into a ring
   to wake one, and all nine loose a festival over Ember Port
-- **4 ways to travel**: walking with a lantern, a wind-driven sail-cart with
+- **5 ways to travel**: walking with a lantern, a wind-driven sail-cart with
   drift and gusts, **Brine, a rideable giant salt crab** who outruns the
-  cart off-road (R to whistle and ride), and the **tide-balloon** (B to
-  board and land) drifting over the whole sea with harbour lanterns hung
-  from its ropes — plus **Pell, a lantern-spirit companion**, and **3 rival
+  cart off-road (R to whistle and ride), the **tide-balloon** (B to board
+  and land) drifting over the whole sea with harbour lanterns hung from
+  its ropes, and the **tide-skiff** (V to board) — a striped-sail harbour
+  boat that runs fast in the deep flooded channels and grinds aground on
+  dry salt — plus **Pell, a lantern-spirit companion**, and **3 rival
   couriers** racing the lamp road in coloured sails
+- **The returning sea**: three flooded **tide channels** visibly widen and
+  deepen as lamps, shrines and bells wake; **8 drowned bells** moored in
+  the water ring as you sail through their ripples, each raising the tide
+  further (all eight loose a festival)
+- **Salt wraiths after dark**: pale mist hunters rise wherever lamps are
+  still unlit and chase your lantern (5 hearts; touch costs one, losing
+  them all wakes you at the nearest lit lamp). **Q — lantern flare**
+  banishes them, burning lighthouses are refuge they cannot cross, and
+  dawn dissolves them
 - **A living sky**: dawn, day, golden hour, dusk and night with stars, moon,
   an **aurora that brightens with every lamp and shrine lit**, meteor
   showers, and — once the lamps or shrines are complete — **fireworks and
@@ -57,13 +71,15 @@ the lantern spirit drifts at your shoulder the whole way.
 
 | Key | Action |
 | --- | --- |
-| WASD / arrows | Walk, steer the sail-cart, or scuttle on Brine |
+| WASD / arrows | Walk, steer the sail-cart / tide-skiff, or scuttle on Brine |
 | E | Talk to a traveller · board / leave the cart · continue dialogue |
 | R | Whistle for Brine · ride / dismount the giant crab |
 | B | Board / land the tide-balloon (ring the harbour bell to summon it) |
+| V | Board / leave the tide-skiff (whistle to call her down the channel) |
+| Q | Lantern flare — banish salt wraiths after dark |
 | X | Abandon the current race |
 | F | Light a lighthouse |
-| Shift | Run · catch a gust in the cart · surge on Brine |
+| Shift | Run · catch a gust in the cart / skiff · surge on Brine |
 | Space | Brake |
 | M / Tab | Open the parchment atlas |
 | J | Courier's journal — lamps, letters, relics, races |
@@ -90,6 +106,7 @@ mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts
 - `game/src/actors.js` — props, landmarks, lighthouses, people, crabs, the sail-cart
 - `game/src/expansion.js` — Ember Port town life, Brine the giant crab, the Dust Leviathan, relics, race gates, tide channels
 - `game/src/sky.js` — the tide-balloon, 9 sky shrines, Pell the lantern spirit, rival couriers, fireworks, sky lanterns, meteor showers
+- `game/src/tide.js` — the returning sea: flooded channels, tide-skiff, 8 drowned bells, salt wraiths, lantern flare
 - `game/src/hud.js` — quest card, minimap, parchment atlas, journal, dialogue, upgrades, title
 - `game/src/audio.js` — procedural wind, melody, chimes and bells
 - `game/src/shots.js` — the deterministic scenes behind the entry screenshots

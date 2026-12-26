@@ -1,6 +1,8 @@
 // main.js — Saltfall Atlas: a courier crosses a dried sea to light seven
 // tide lighthouses and wake nine sky shrines, on foot, by sail-cart,
-// astride a giant crab and under a striped tide-balloon. This file owns
+// astride a giant crab, under a striped tide-balloon and aboard a
+// tide-skiff on the flooding channels, ringing eight drowned bells while
+// salt wraiths hunt the lantern after dark. This file owns
 // state, input, physics, quests, the
 // day/night and sandstorm cycle, saving, and the render loop that y-sorts
 // the world so lighthouses and coral trees stand over the courier.
@@ -27,6 +29,10 @@ import {
 } from "./sky.js";
 import { AtlasAudio } from "./audio.js";
 import { applyShot } from "./shots.js";
+import {
+  TIDE_BELLS, tideLevel, nearestChannel, drawFloodWater,
+  drawTideBell, drawTideSkiff, drawWraith, drawFlare,
+} from "./tide.js";
 
 const SAVE_KEY = "saltfall-atlas-v1";
 const canvas = document.getElementById("game");
@@ -84,6 +90,19 @@ const state = {
   fireworks: [],
   fireworkTimer: 0,
   shot: null,
+  // The Tide Wakes: flooded channels, the tide-skiff, drowned bells,
+  // salt wraiths after dark, hearts and the lantern flare.
+  skiff: { x: 4330, y: 3090, angle: -0.7, speed: 0, vx: 0, vy: 0 },
+  sailing: false,
+  bellsRung: new Set(),
+  hearts: 5,
+  wraiths: [],
+  wraithTimer: 5,
+  wraithsBanished: 0,
+  flareAge: 99,
+  flareCooldown: 0,
+  hurtTimer: 0,
+  groundedToastAt: 0,
 };
 
 const props = generateProps();
@@ -183,6 +202,8 @@ function handleKeyPress(key) {
   if (key === "f") lightNearestLamp();
   if (key === "r") toggleMount();
   if (key === "b") toggleBalloon();
+  if (key === "v") toggleSkiff();
+  if (key === "q") lanternFlare();
   if (key === "x" && state.race) {
     const race = RACES.find((r) => r.id === state.race.id);
     state.race = null;
@@ -255,6 +276,16 @@ function resetGame() {
   state.shrinesLit = new Set();
   state.spirit = { x: START.x + 64, y: START.y - 70 };
   state.fireworks = [];
+  state.skiff = { x: 4330, y: 3090, angle: -0.7, speed: 0, vx: 0, vy: 0 };
+  state.sailing = false;
+  state.bellsRung = new Set();
+  state.hearts = 5;
+  state.wraiths = [];
+  state.wraithTimer = 5;
+  state.wraithsBanished = 0;
+  state.flareAge = 99;
+  state.flareCooldown = 0;
+  state.hurtTimer = 0;
   state.dayT = 0.4;
   state.waypoint = null;
   state.dialogue = null;
@@ -282,6 +313,11 @@ function saveGame() {
       shrinesLit: [...state.shrinesLit],
       balloon: { x: state.balloon.x, y: state.balloon.y, angle: state.balloon.angle },
       race: state.race ? { id: state.race.id, gate: state.race.gate, elapsed: state.time - state.race.startedAt } : null,
+      skiff: { x: state.skiff.x, y: state.skiff.y, angle: state.skiff.angle },
+      sailing: state.sailing,
+      bellsRung: [...state.bellsRung],
+      hearts: state.hearts,
+      wraithsBanished: state.wraithsBanished,
       dayT: state.dayT,
     }));
     state.hasSave = true;
@@ -316,6 +352,12 @@ function loadGame() {
     if (save.race) {
       state.race = { id: save.race.id, gate: save.race.gate, startedAt: state.time - (save.race.elapsed || 0) };
     }
+    // v3 saves predate the tide: every field below defaults safely.
+    if (save.skiff) state.skiff = { ...save.skiff, speed: 0, vx: 0, vy: 0 };
+    state.sailing = Boolean(save.sailing);
+    state.bellsRung = new Set(save.bellsRung || []);
+    state.hearts = save.hearts ?? 5;
+    state.wraithsBanished = save.wraithsBanished || 0;
     state.dayT = save.dayT ?? 0.4;
     return true;
   } catch { return false; }
@@ -350,7 +392,7 @@ function nearestLamp(maxDist = 170) {
 }
 
 function toggleMount() {
-  if (state.driving || state.dialogue || state.flying) return;
+  if (state.driving || state.dialogue || state.flying || state.sailing) return;
   if (state.riding) {
     state.riding = false;
     state.player.x = state.mount.x - 90;
@@ -378,6 +420,7 @@ function toggleMount() {
 
 function interact() {
   if (state.dialogue) { advanceDialogue(); return; }
+  if (state.sailing) { toggleSkiff(); return; }
   if (state.flying) { toggleBalloon(); return; }
   if (state.riding) { toggleMount(); return; }
   if (!state.driving) {
@@ -480,7 +523,7 @@ function lightNearestLamp() {
 // The tide-balloon: B boards it where it is moored, B again lands.
 // Far from it, B rings the harbour bell and Mira's crew walks it over.
 function toggleBalloon() {
-  if (state.driving || state.riding || state.dialogue) return;
+  if (state.driving || state.riding || state.dialogue || state.sailing) return;
   if (state.flying) {
     state.flying = false;
     state.balloon.alt = 0;
@@ -550,6 +593,256 @@ function collectShrines() {
       }
       announce(`${shrine.name} lit. ${state.shrinesLit.size} of 9 sky shrines burning.`);
       saveGame();
+    }
+  }
+}
+
+// ---------------------------------------------------------------- the tide
+// The tide-skiff: V boards her where she floats, V again steps ashore.
+// Far from her, V calls her along the flooded channel to the water
+// nearest the courier — the channels now reach most of the sea.
+function toggleSkiff() {
+  if (state.driving || state.riding || state.flying || state.dialogue) return;
+  if (state.sailing) {
+    state.sailing = false;
+    state.skiff.speed *= 0.25;
+    // Step ashore beside the skiff herself, wherever she floats or grounds.
+    state.player.x = state.skiff.x + 96;
+    state.player.y = state.skiff.y + 58;
+    clampToWorld(state.player);
+    toast("You step ashore from the tide-skiff. V to sail again");
+    saveGame();
+    return;
+  }
+  const d = Math.hypot(state.skiff.x - state.player.x, state.skiff.y - state.player.y);
+  if (d < 230) {
+    state.sailing = true;
+    state.player.x = state.skiff.x;
+    state.player.y = state.skiff.y;
+    audio.sailFlap();
+    toast("Aboard the tide-skiff — W to sail, A/D to steer, Shift for a gust, V to land. Ring the drowned bells!");
+  } else {
+    const bank = nearestChannel(state.player.x, state.player.y);
+    state.skiff.x = bank.x;
+    state.skiff.y = bank.y;
+    state.skiff.angle = Math.atan2(state.player.y - bank.y, state.player.x - bank.x);
+    state.skiff.speed = 0;
+    burst(bank.x, bank.y, "#7fd8c9", 26, 170);
+    toast(bank.dist > 230
+      ? `You whistle over the water. The tide-skiff waits in the channel ${Math.round(bank.dist / 10)} m away — follow the blue on the atlas (M)`
+      : "You whistle over the water. The tide-skiff comes down the channel — press V to board");
+  }
+  saveGame();
+}
+
+// Sailing: fast and joyful in deep channel water, sluggish aground on
+// the salt. The deeper the returning tide, the wider the fast water.
+function updateSkiff(dt) {
+  const skiff = state.skiff;
+  const k = state.keys;
+  const level = tideLevel(state);
+  const channel = nearestChannel(skiff.x, skiff.y);
+  const deep = channel.dist < 46 + level * 95;
+  const maxSpeed = (deep ? 618 : 205) + state.upgrades.sail * 34;
+  let accel = 0;
+  if (k.has("w") || k.has("arrowup")) accel += deep ? 252 : 96;
+  if (k.has("s") || k.has("arrowdown")) accel -= skiff.speed > 12 ? 330 : 110;
+  const windPush = Math.max(0, Math.cos(skiff.angle - state.windAngle));
+  accel += windPush * (52 + state.upgrades.sail * 26) * (skiff.speed > -20 ? 1 : 0);
+  if (k.has("shift")) accel += deep ? 210 + windPush * 150 : 60;
+  if (k.has(" ")) accel -= Math.sign(skiff.speed) * 420;
+  skiff.speed += accel * dt;
+  skiff.speed *= Math.pow(k.has(" ") ? 0.14 : deep ? 0.72 : 0.34, dt);
+  skiff.speed = clamp(skiff.speed, -120, maxSpeed + (k.has("shift") && deep ? 120 : 0));
+  const steer = (k.has("a") || k.has("arrowleft") ? -1 : 0) +
+    (k.has("d") || k.has("arrowright") ? 1 : 0);
+  const turnRate = 1.18 * clamp(Math.abs(skiff.speed) / 260, 0.24, 1);
+  skiff.angle += steer * turnRate * dt * Math.sign(skiff.speed || 1);
+  const grip = deep ? 2.6 : 1.4;
+  const targetVx = Math.cos(skiff.angle) * skiff.speed;
+  const targetVy = Math.sin(skiff.angle) * skiff.speed * 0.86;
+  const blend = 1 - Math.exp(-grip * dt);
+  skiff.vx += (targetVx - skiff.vx) * blend;
+  skiff.vy += (targetVy - skiff.vy) * blend;
+  skiff.x += skiff.vx * dt;
+  skiff.y += skiff.vy * dt;
+  clampToWorld(skiff);
+  state.player.x = skiff.x;
+  state.player.y = skiff.y;
+  state.player.angle = skiff.angle;
+  if (!deep && Math.abs(skiff.speed) > 90 && state.time - state.groundedToastAt > 14) {
+    state.groundedToastAt = state.time;
+    toast("The hull grinds on salt — deep water runs in the flooded channels (blue on the atlas)");
+  }
+  if (Math.abs(skiff.speed) > 110 && Math.random() < dt * 30) {
+    spawnParticle(skiff.x - Math.cos(skiff.angle) * 64,
+      skiff.y + 14, deep ? "rgba(220,248,244,0.75)" : "rgba(240,214,165,0.6)", 80, 10);
+  }
+  if (state.waypoint && Math.hypot(state.waypoint.x - skiff.x, state.waypoint.y - skiff.y) < 90) {
+    state.waypoint = null;
+    toast("Waypoint reached");
+  }
+}
+
+// Ringing a drowned bell: sail, walk or fly through its ripples.
+function collectBells() {
+  for (const bell of TIDE_BELLS) {
+    if (state.bellsRung.has(bell.id)) continue;
+    const reach = state.sailing ? 138 : state.flying ? 170 : 96;
+    if (Math.hypot(bell.x - state.player.x, bell.y - state.player.y) < reach) {
+      state.bellsRung.add(bell.id);
+      state.shells += 4;
+      state.hearts = Math.min(5, state.hearts + 1);
+      audio.lampBell();
+      burst(bell.x, bell.y - 70, bell.hue, 48, 240);
+      burst(bell.x, bell.y + 10, "#bfeee8", 30, 190);
+      if (state.bellsRung.size >= TIDE_BELLS.length) {
+        state.shells += 12;
+        state.hearts = 5;
+        toast("All eight drowned bells ring — the sea is coming home. +16 shells, hearts full");
+        launchFireworks(7);
+      } else {
+        toast(`♪ ${bell.name} rings (${state.bellsRung.size}/8 drowned bells) — the tide rises. +4 shells, +1 heart`);
+      }
+      announce(`${bell.name} rung. ${state.bellsRung.size} of 8 drowned bells.`);
+      saveGame();
+    }
+  }
+}
+
+// The lantern flare: a pulse of lamplight that banishes salt wraiths.
+// Stronger with Mira's lantern upgrades; brief cooldown so it is a
+// decision, not a held button.
+function lanternFlare() {
+  if (state.flareCooldown > 0 || state.dialogue) return;
+  state.flareCooldown = 2.1;
+  state.flareAge = 0;
+  const radius = 285 + state.upgrades.lantern * 55;
+  audio.chime();
+  burst(state.player.x, state.player.y - 40, "#ffd166", 34, 260);
+  let banished = 0;
+  for (const wraith of state.wraiths) {
+    if (Math.hypot(wraith.x - state.player.x, wraith.y - state.player.y) < radius) {
+      wraith.hp -= 1 + state.upgrades.lantern;
+      wraith.flash = 0.35;
+      const a = Math.atan2(wraith.y - state.player.y, wraith.x - state.player.x);
+      wraith.x += Math.cos(a) * 130;
+      wraith.y += Math.sin(a) * 110;
+      if (wraith.hp <= 0) banished++;
+    }
+  }
+  if (banished > 0) {
+    state.wraithsBanished += banished;
+    state.shells += banished;
+    toast(`Lantern flare! ${banished} salt wraith${banished > 1 ? "s" : ""} banished (${state.wraithsBanished} total) +${banished} shell${banished > 1 ? "s" : ""}`);
+  } else if (state.wraiths.length > 0) {
+    toast("Lantern flare — the wraiths recoil from the light");
+  }
+}
+
+// Salt wraiths: they rise after dark wherever lamps are still unlit,
+// hunt the courier's lantern, and cannot cross a burning lighthouse's
+// light. Touch costs a heart; losing them all wakes you at the nearest
+// lit lamp (or Ember Port) with the crossing intact.
+function updateWraiths(dt) {
+  state.flareCooldown = Math.max(0, state.flareCooldown - dt);
+  state.flareAge += dt;
+  state.hurtTimer = Math.max(0, state.hurtTimer - dt);
+  if (state.shot) return;
+  // Reading the atlas or talking is safe: wraiths hold their distance
+  // while any overlay or conversation is open.
+  if (state.dialogue || state.showMap || state.showJournal || state.showUpgrades) return;
+  const night = nightFactor(state.dayT);
+  const unlit = LIGHTHOUSES.length - state.lit.size;
+  if (night > 0.55 && state.screen === "play" && !state.paused && !state.dialogue) {
+    state.wraithTimer -= dt;
+    const cap = unlit === 0 ? 1 : Math.min(6, 2 + unlit);
+    if (state.wraithTimer <= 0 && state.wraiths.length < cap) {
+      state.wraithTimer = 6.5 + Math.random() * 4;
+      // Spawn on a ring, re-rolling so world-edge clamping never drops
+      // a wraith on top of the courier.
+      let x = state.player.x, y = state.player.y, a = 0;
+      for (let tries = 0; tries < 12; tries++) {
+        a = Math.random() * Math.PI * 2;
+        const dist = 560 + Math.random() * 180;
+        x = clamp(state.player.x + Math.cos(a) * dist, 160, WORLD.w - 160);
+        y = clamp(state.player.y + Math.sin(a) * dist * 0.8, 190, WORLD.h - 160);
+        if (Math.hypot(x - state.player.x, y - state.player.y) > 420) break;
+      }
+      if (Math.hypot(x - state.player.x, y - state.player.y) <= 420) return;
+      state.wraiths.push({
+        x, y, angle: a + Math.PI, hp: 1 + (Math.random() < 0.35 ? 1 : 0),
+        seed: Math.random() * 10, flash: 0, speed: 148 + Math.random() * 46,
+      });
+      if (state.wraiths.length === 1) {
+        toast("Salt wraiths rise in the dark — Q for a lantern flare, or shelter by a lit lamp");
+      }
+    }
+  }
+  const dawn = night < 0.25;
+  for (const wraith of state.wraiths) {
+    wraith.flash = Math.max(0, wraith.flash - dt);
+    // Refuge: burning lighthouses repel them.
+    let refuge = null;
+    for (const lh of LIGHTHOUSES) {
+      if (!state.lit.has(lh.id)) continue;
+      if (Math.hypot(lh.x - state.player.x, lh.y - state.player.y) < 430) refuge = lh;
+    }
+    const tx = refuge ? wraith.x + (wraith.x - refuge.x) : state.player.x;
+    const ty = refuge ? wraith.y + (wraith.y - refuge.y) : state.player.y;
+    wraith.angle = Math.atan2(ty - wraith.y, tx - wraith.x);
+    const speed = dawn ? wraith.speed * 0.4 : wraith.speed;
+    wraith.x += Math.cos(wraith.angle) * speed * dt;
+    wraith.y += Math.sin(wraith.angle) * speed * dt * 0.86;
+    if (dawn) wraith.hp -= dt * 0.8;
+    // Contact.
+    const d = Math.hypot(wraith.x - state.player.x, wraith.y - state.player.y);
+    if (d < 56 && state.hurtTimer <= 0 && !state.flying) {
+      state.hurtTimer = 1.7;
+      state.hearts -= 1;
+      wraith.hp -= 1;
+      wraith.flash = 0.35;
+      const a = Math.atan2(wraith.y - state.player.y, wraith.x - state.player.x);
+      wraith.x += Math.cos(a) * 170;
+      wraith.y += Math.sin(a) * 140;
+      burst(state.player.x, state.player.y - 40, "#ff9e5e", 26, 210);
+      if (state.hearts <= 0) {
+        const litLamps = LIGHTHOUSES.filter((l) => state.lit.has(l.id));
+        const home = litLamps.length
+          ? litLamps.reduce((best, l) =>
+              Math.hypot(l.x - state.player.x, l.y - state.player.y) <
+              Math.hypot(best.x - state.player.x, best.y - state.player.y) ? l : best)
+          : LIGHTHOUSES[0];
+        state.hearts = 5;
+        state.shells = Math.max(0, state.shells - 3);
+        state.driving = false; state.riding = false; state.sailing = false; state.flying = false;
+        state.dialogue = null; state.race = null;
+        state.showMap = false; state.showJournal = false; state.showUpgrades = false;
+        state.player.x = home.x + 120;
+        state.player.y = home.y + 90;
+        state.wraiths = [];
+        toast(`The wraiths take your lantern — you wake by the ${home.name}, hearts restored (−3 shells)`);
+        saveGame();
+        return;
+      }
+      toast(`A salt wraith claws your lantern! Hearts ${Math.max(0, Math.round(state.hearts))}/5 — Q to flare, or run for lamplight`);
+      saveGame();
+    }
+  }
+  const before = state.wraiths.length;
+  state.wraiths = state.wraiths.filter((w) => w.hp > 0);
+  if (dawn && before > 0 && state.wraiths.length === 0) {
+    state.hearts = Math.min(5, state.hearts + 1);
+    toast("Dawn dissolves the wraiths. +1 heart");
+  }
+  // Resting in lamplight slowly mends the courier.
+  if (state.hearts < 5 && night > 0.3) {
+    for (const lh of LIGHTHOUSES) {
+      if (state.lit.has(lh.id) &&
+          Math.hypot(lh.x - state.player.x, lh.y - state.player.y) < 300) {
+        state.hearts = Math.min(5, state.hearts + dt * 0.08);
+        break;
+      }
     }
   }
 }
@@ -626,6 +919,7 @@ function update(dt) {
     // Screenshot scenes hold their composition; only weather and wildlife move.
   } else if (!state.dialogue && !state.showMap && !state.showUpgrades && !state.showJournal) {
     if (state.flying) updateBalloon(dt);
+    else if (state.sailing) updateSkiff(dt);
     else if (state.driving) updateCart(dt);
     else if (state.riding) updateMount(dt);
     else updateWalking(dt);
@@ -635,17 +929,21 @@ function update(dt) {
   }
   state.player.moving = state.flying
     ? Math.hypot(state.balloon.vx, state.balloon.vy) > 24
-    : state.driving
+    : state.sailing
+      ? Math.abs(state.skiff.speed) > 24
+      : state.driving
       ? Math.abs(state.cart.speed) > 24
       : state.riding
         ? Math.abs(state.mount.speed) > 24
         : Math.hypot(state.player.vx, state.player.vy) > 24;
-  if (state.player.moving) state.player.walk += dt * (state.driving || state.riding || state.flying ? 4 : 11);
+  if (state.player.moving) state.player.walk += dt * (state.driving || state.riding || state.flying || state.sailing ? 4 : 11);
 
   if (!state.shot) {
     collectShells();
     collectRelics();
     collectShrines();
+    collectBells();
+    updateWraiths(dt);
     updateRaces();
     updatePrompt();
     updateCamera(dt);
@@ -904,6 +1202,7 @@ function collectShells() {
 function updatePrompt() {
   if (state.dialogue || state.showMap || state.showUpgrades || state.showJournal) { state.prompt = null; return; }
   if (state.flying) { state.prompt = "B — land the tide-balloon"; return; }
+  if (state.sailing) { state.prompt = "V — step ashore · sail the blue channels to ring drowned bells"; return; }
   if (state.riding) { state.prompt = null; return; }
   const lamp = nearestLamp();
   if (lamp && !state.lit.has(lamp.id)) {
@@ -919,6 +1218,8 @@ function updatePrompt() {
     if (mountDist < 210) { state.prompt = "R — ride Brine the giant salt crab · B — tide-balloon"; return; }
     const balloonDist = Math.hypot(state.balloon.x - state.player.x, state.balloon.y - state.player.y);
     if (balloonDist < 240) { state.prompt = "B — board the tide-balloon"; return; }
+    const skiffDist = Math.hypot(state.skiff.x - state.player.x, state.skiff.y - state.player.y);
+    if (skiffDist < 230) { state.prompt = "V — board the tide-skiff and sail the flooded channels"; return; }
   } else {
     state.prompt = null;
     return;
@@ -927,12 +1228,14 @@ function updatePrompt() {
 }
 
 function updateCamera(dt) {
-  const focus = state.flying ? state.balloon : state.driving ? state.cart : state.riding ? state.mount : state.player;
+  const focus = state.flying ? state.balloon : state.sailing ? state.skiff : state.driving ? state.cart : state.riding ? state.mount : state.player;
   const lookX = state.flying ? state.balloon.vx * 0.3
+    : state.sailing ? state.skiff.vx * 0.32
     : state.driving ? state.cart.vx * 0.32
     : state.riding ? Math.cos(state.mount.angle) * state.mount.speed * 0.3
     : state.player.vx * 0.18;
   const lookY = state.flying ? state.balloon.vy * 0.3
+    : state.sailing ? state.skiff.vy * 0.32
     : state.driving ? state.cart.vy * 0.32
     : state.riding ? Math.sin(state.mount.angle) * state.mount.speed * 0.3
     : state.player.vy * 0.18;
@@ -1052,8 +1355,8 @@ function render() {
     tx * TERRAIN_SCALE, ty * TERRAIN_SCALE, viewW * TERRAIN_SCALE, viewH * TERRAIN_SCALE,
     tx, ty, viewW, viewH);
 
-  drawTideChannels(g, state.time,
-    Math.max(state.lit.size / LIGHTHOUSES.length, state.shrinesLit.size / SKY_SHRINES.length * 0.7), night);
+  drawFloodWater(g, state.time, tideLevel(state), night);
+  drawTideChannels(g, state.time, tideLevel(state), night);
   drawBalloonShadow(g, state.balloon, state.time);
   drawCloudShadows(camX, camY, viewW, viewH);
   drawRouteLine();
@@ -1180,7 +1483,37 @@ function render() {
       }
     },
   });
-  if (!state.driving && !state.riding && !state.flying) {
+  // Drowned bells in the flooded channels, and the tide-skiff herself.
+  for (const bell of TIDE_BELLS) {
+    if (Math.abs(bell.x - camX) < viewW / 2 + 200 && Math.abs(bell.y - camY) < viewH / 2 + 220) {
+      drawables.push({
+        y: bell.y,
+        draw: () => drawTideBell(g, bell, state.bellsRung.has(bell.id), state.time, night),
+      });
+    }
+  }
+  drawables.push({
+    y: state.skiff.y,
+    draw: () => {
+      drawTideSkiff(g, state.skiff, state.time, state.sailing);
+      if (state.sailing) {
+        g.save();
+        g.translate(state.skiff.x - 26, state.skiff.y - 24);
+        g.scale(0.9, 0.9);
+        drawPerson(g, 0, 0, {
+          coat: "#17616e", hat: "#e9c46a", angle: state.skiff.angle,
+          walk: state.player.walk, moving: false, time: state.time,
+          lantern: night > 0.25,
+        });
+        g.restore();
+      }
+    },
+  });
+  // Salt wraiths drift over the salt, above props but under the sky.
+  for (const wraith of state.wraiths) {
+    drawables.push({ y: wraith.y + 40, draw: () => drawWraith(g, wraith, state.time) });
+  }
+  if (!state.driving && !state.riding && !state.flying && !state.sailing) {
     drawables.push({
       y: state.player.y,
       draw: () => drawPerson(g, state.player.x, state.player.y, {
@@ -1208,6 +1541,8 @@ function render() {
     drawTideBalloon(g, state.balloon, state.time, state.flying);
   }
   if (state.screen === "play") drawLanternSpirit(g, state.spirit, state.time, night);
+  drawFlare(g, state.player.x, state.player.y, state.flareAge,
+    285 + state.upgrades.lantern * 55);
   drawParticles();
   drawBirds();
   if (night > 0.3) drawFireflies(night);

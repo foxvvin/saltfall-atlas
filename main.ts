@@ -1,12 +1,14 @@
 // SALTFALL ATLAS — entrypoint. The game itself lives in game/ as plain static
 // files (index.html plus ES modules, no library, no network request): a
 // courier crosses a 5200x3800 dried sea on foot, under sail, astride a giant
-// salt crab and under a striped tide-balloon to light seven tide lighthouses
-// and wake nine sky shrines across five biomes, delivering six letters,
+// salt crab, under a striped tide-balloon and aboard a tide-skiff on the
+// flooding channels to light seven tide lighthouses, wake nine sky shrines
+// and ring eight drowned bells across five biomes, delivering six letters,
 // racing three checkpoint courses and three rival couriers, gathering twelve
 // atlas relics and twenty-four shells in a living port town, with a lantern
-// spirit companion, a Dust Leviathan, day/night, aurora, meteor showers,
-// fireworks, sandstorms and procedural audio.
+// spirit companion, salt wraiths hunting the lantern after dark, a Dust
+// Leviathan, day/night, aurora, meteor showers, fireworks, sandstorms and
+// procedural audio.
 // This program
 // hands the entry in: it copies game/ and screenshots/ beside this file to
 // /output and writes /output/dossier.json with the vendored make.fun library.

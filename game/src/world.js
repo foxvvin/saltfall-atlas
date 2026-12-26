@@ -65,6 +65,7 @@ export const NPCS = [
       "I captained the Ember Gull. She sits in the graveyard now, still pointing at the horizon.",
       "Drive with the wind at your back and the cart flies. Fight it and she sulks.",
       "Press M and the atlas shows your route. A good captain always knows the next lamp.",
+      "Hear that? Water in the old channels. Press V and take my tide-skiff — ring the eight drowned bells and the sea will rise to meet you.",
     ] },
   { id: "fen", name: "Old Fen", x: 1080, y: 980, coat: "#52796f", hat: "#cad2c5",
     lines: [
@@ -89,6 +90,7 @@ export const NPCS = [
       "Every wreck here is a letter the sea never delivered. I read them aloud on Sundays.",
       "The Wreck Lantern's figureheads all face home. Light it and they will see the way.",
       "Sandstorms strip the paint and the pride. Shelter by a hull and wait them out.",
+      "After dark the salt wraiths hunt your lantern, courier. Flare it with Q, or stand in a lit lamp's light where they cannot follow.",
     ] },
 ];
 
