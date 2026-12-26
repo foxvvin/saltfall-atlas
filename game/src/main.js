@@ -2,7 +2,8 @@
 // tide lighthouses and wake nine sky shrines, on foot, by sail-cart,
 // astride a giant crab, under a striped tide-balloon and aboard a
 // tide-skiff on the flooding channels, ringing eight drowned bells while
-// salt wraiths hunt the lantern after dark. This file owns
+// salt wraiths hunt the lantern after dark, and diving beneath the
+// channels to the sunken first Ember Port for twelve tide pearls. This file owns
 // state, input, physics, quests, the
 // day/night and sandstorm cycle, saving, and the render loop that y-sorts
 // the world so lighthouses and coral trees stand over the courier.
@@ -33,6 +34,9 @@ import {
   TIDE_BELLS, tideLevel, nearestChannel, drawFloodWater,
   drawTideBell, drawTideSkiff, drawWraith, drawFlare,
 } from "./tide.js";
+import {
+  TIDE_PEARLS, BUBBLE_VENTS, turtleAt, drawUnderwater,
+} from "./deep.js";
 
 const SAVE_KEY = "saltfall-atlas-v1";
 const canvas = document.getElementById("game");
@@ -103,6 +107,13 @@ const state = {
   flareCooldown: 0,
   hurtTimer: 0,
   groundedToastAt: 0,
+  // The Sea Below: diving the flooded channels to the sunken first
+  // Ember Port, 12 tide pearls, lantern-breath and Mother Tide.
+  diving: false,
+  pearlsFound: new Set(),
+  oxygen: 100,
+  turtleToasted: false,
+  breathToastAt: 0,
 };
 
 const props = generateProps();
@@ -203,6 +214,7 @@ function handleKeyPress(key) {
   if (key === "r") toggleMount();
   if (key === "b") toggleBalloon();
   if (key === "v") toggleSkiff();
+  if (key === "c") toggleDive();
   if (key === "q") lanternFlare();
   if (key === "x" && state.race) {
     const race = RACES.find((r) => r.id === state.race.id);
@@ -286,6 +298,10 @@ function resetGame() {
   state.flareAge = 99;
   state.flareCooldown = 0;
   state.hurtTimer = 0;
+  state.diving = false;
+  state.pearlsFound = new Set();
+  state.oxygen = 100;
+  state.turtleToasted = false;
   state.dayT = 0.4;
   state.waypoint = null;
   state.dialogue = null;
@@ -318,6 +334,7 @@ function saveGame() {
       bellsRung: [...state.bellsRung],
       hearts: state.hearts,
       wraithsBanished: state.wraithsBanished,
+      pearlsFound: [...state.pearlsFound],
       dayT: state.dayT,
     }));
     state.hasSave = true;
@@ -358,6 +375,10 @@ function loadGame() {
     state.bellsRung = new Set(save.bellsRung || []);
     state.hearts = save.hearts ?? 5;
     state.wraithsBanished = save.wraithsBanished || 0;
+    // v4 saves predate the deep: pearls default safely, never mid-dive.
+    state.pearlsFound = new Set(save.pearlsFound || []);
+    state.diving = false;
+    state.oxygen = 100;
     state.dayT = save.dayT ?? 0.4;
     return true;
   } catch { return false; }
@@ -392,7 +413,7 @@ function nearestLamp(maxDist = 170) {
 }
 
 function toggleMount() {
-  if (state.driving || state.dialogue || state.flying || state.sailing) return;
+  if (state.driving || state.dialogue || state.flying || state.sailing || state.diving) return;
   if (state.riding) {
     state.riding = false;
     state.player.x = state.mount.x - 90;
@@ -419,6 +440,7 @@ function toggleMount() {
 }
 
 function interact() {
+  if (state.diving) { toggleDive(); return; }
   if (state.dialogue) { advanceDialogue(); return; }
   if (state.sailing) { toggleSkiff(); return; }
   if (state.flying) { toggleBalloon(); return; }
@@ -500,6 +522,7 @@ function advanceDialogue() {
 }
 
 function lightNearestLamp() {
+  if (state.diving) return;
   const lh = nearestLamp();
   if (!lh) return;
   if (state.lit.has(lh.id)) { toast(`${lh.name} already burns`); return; }
@@ -523,7 +546,7 @@ function lightNearestLamp() {
 // The tide-balloon: B boards it where it is moored, B again lands.
 // Far from it, B rings the harbour bell and Mira's crew walks it over.
 function toggleBalloon() {
-  if (state.driving || state.riding || state.dialogue || state.sailing) return;
+  if (state.driving || state.riding || state.dialogue || state.sailing || state.diving) return;
   if (state.flying) {
     state.flying = false;
     state.balloon.alt = 0;
@@ -602,7 +625,7 @@ function collectShrines() {
 // Far from her, V calls her along the flooded channel to the water
 // nearest the courier — the channels now reach most of the sea.
 function toggleSkiff() {
-  if (state.driving || state.riding || state.flying || state.dialogue) return;
+  if (state.driving || state.riding || state.flying || state.dialogue || state.diving) return;
   if (state.sailing) {
     state.sailing = false;
     state.skiff.speed *= 0.25;
@@ -684,6 +707,136 @@ function updateSkiff(dt) {
   }
 }
 
+// ---------------------------------------------------------------- the deep
+// Diving: C in deep channel water (on foot at the bank, or over the
+// skiff's side) drops the courier into the Sea Below — the sunken
+// streets of the first Ember Port. Lantern-breath lasts about a
+// minute; bubble vents and Mother Tide's slipstream refill it. The
+// wraiths cannot follow down here.
+function toggleDive() {
+  if (state.dialogue) return;
+  if (state.diving) {
+    state.diving = false;
+    state.oxygen = 100;
+    if (state.sailing) {
+      state.player.x = state.skiff.x;
+      state.player.y = state.skiff.y;
+      toast("You surface beside the tide-skiff, pearls and all");
+    } else {
+      toast("You surface where you swam. C to dive again");
+    }
+    burst(state.player.x, state.player.y, "#bfeee8", 30, 190);
+    audio.sailFlap();
+    saveGame();
+    return;
+  }
+  if (state.driving || state.riding || state.flying) return;
+  const channel = nearestChannel(state.player.x, state.player.y);
+  const deep = channel.dist < 62 + tideLevel(state) * 105;
+  if (!deep) {
+    toast("No deep water here — dive where the flooded channels run blue (M for the atlas)");
+    return;
+  }
+  state.diving = true;
+  state.oxygen = 100;
+  state.wraiths = [];
+  state.wraithTimer = 7;
+  state.skiff.speed = 0;
+  state.skiff.vx = 0; state.skiff.vy = 0;
+  if (state.sailing) {
+    state.player.x = state.skiff.x;
+    state.player.y = state.skiff.y;
+  }
+  burst(state.player.x, state.player.y, "#7fd8c9", 36, 210);
+  audio.sailFlap();
+  toast("You dive beneath the channel — the sunken first Ember Port. WASD to swim, Shift to surge, C to surface. Mind your lantern-breath!");
+  announce("Diving the Sea Below. Gather the twelve tide pearls.");
+  saveGame();
+}
+
+function updateDiving(dt) {
+  const input = inputVector();
+  const surge = state.keys.has("shift");
+  const speed = surge ? 452 : 300;
+  const targetVx = input.active ? input.x * speed : 0;
+  const targetVy = input.active ? input.y * speed * 0.9 : 0;
+  const blend = 1 - Math.exp(-2.4 * dt);
+  state.player.vx += (targetVx - state.player.vx) * blend;
+  state.player.vy += (targetVy - state.player.vy) * blend;
+  if (input.active) state.player.angle = Math.atan2(input.y, input.x);
+  // A gentle current carries the diver along the old sea floor.
+  state.player.x += (state.player.vx + Math.sin(state.time * 0.6) * 14) * dt;
+  state.player.y += (state.player.vy + Math.cos(state.time * 0.5) * 9) * dt;
+  clampToWorld(state.player);
+  // Lantern-breath: drains slowly, faster surging; vents and Mother
+  // Tide refill it. Empty breath costs a heart and surfaces you.
+  state.oxygen -= dt * (surge && input.active ? 3.1 : 1.85);
+  for (const vent of BUBBLE_VENTS) {
+    if (Math.hypot(vent.x - state.player.x, vent.y - state.player.y) < 110) {
+      state.oxygen = Math.min(100, state.oxygen + dt * 30);
+    }
+  }
+  const turtle = turtleAt(state.time);
+  if (Math.hypot(turtle.x - state.player.x, turtle.y - state.player.y) < 270) {
+    state.oxygen = Math.min(100, state.oxygen + dt * 22);
+    if (!state.turtleToasted) {
+      state.turtleToasted = true;
+      toast("Mother Tide, the great sea turtle — swim in her slipstream and your breath returns");
+    }
+  }
+  if (state.oxygen < 30 && state.time - state.breathToastAt > 9) {
+    state.breathToastAt = state.time;
+    toast("Your lantern-breath thins — find a bubble vent, Mother Tide, or surface with C");
+  }
+  if (state.oxygen <= 0) {
+    state.hearts -= 1;
+    state.oxygen = 100;
+    state.diving = false;
+    if (state.sailing) {
+      state.player.x = state.skiff.x;
+      state.player.y = state.skiff.y;
+    }
+    burst(state.player.x, state.player.y, "#ffffff", 40, 230);
+    if (state.hearts <= 0) {
+      const litLamps = LIGHTHOUSES.filter((l) => state.lit.has(l.id));
+      const home = litLamps.length ? litLamps[0] : LIGHTHOUSES[0];
+      state.hearts = 5;
+      state.shells = Math.max(0, state.shells - 3);
+      state.sailing = false;
+      state.player.x = home.x + 120;
+      state.player.y = home.y + 90;
+      toast(`The deep takes your breath — you wake by the ${home.name}, hearts restored (−3 shells)`);
+    } else {
+      toast(`Out of breath! You burst to the surface, gasping. Hearts ${Math.round(state.hearts)}/5`);
+    }
+    saveGame();
+  }
+}
+
+function collectPearls() {
+  if (!state.diving) return;
+  for (const pearl of TIDE_PEARLS) {
+    if (state.pearlsFound.has(pearl.id)) continue;
+    if (Math.hypot(pearl.x - state.player.x, pearl.y - state.player.y) < 86) {
+      state.pearlsFound.add(pearl.id);
+      state.shells += 3;
+      state.oxygen = Math.min(100, state.oxygen + 24);
+      audio.chime();
+      burst(pearl.x, pearl.y - 16, "#f3e8ff", 34, 200);
+      if (state.pearlsFound.size >= TIDE_PEARLS.length) {
+        state.shells += 16;
+        state.hearts = 5;
+        toast("All twelve tide pearls gathered — the sunken port rings its drowned bells for you. +19 shells, hearts full");
+        launchFireworks(7);
+      } else {
+        toast(`○ ${pearl.name} gathered (${state.pearlsFound.size}/12 tide pearls) — +3 shells, breath restored`);
+      }
+      announce(`${pearl.name} gathered. ${state.pearlsFound.size} of 12 tide pearls.`);
+      saveGame();
+    }
+  }
+}
+
 // Ringing a drowned bell: sail, walk or fly through its ripples.
 function collectBells() {
   for (const bell of TIDE_BELLS) {
@@ -714,7 +867,7 @@ function collectBells() {
 // Stronger with Mira's lantern upgrades; brief cooldown so it is a
 // decision, not a held button.
 function lanternFlare() {
-  if (state.flareCooldown > 0 || state.dialogue) return;
+  if (state.flareCooldown > 0 || state.dialogue || state.diving) return;
   state.flareCooldown = 2.1;
   state.flareAge = 0;
   const radius = 285 + state.upgrades.lantern * 55;
@@ -752,6 +905,7 @@ function updateWraiths(dt) {
   // Reading the atlas or talking is safe: wraiths hold their distance
   // while any overlay or conversation is open.
   if (state.dialogue || state.showMap || state.showJournal || state.showUpgrades) return;
+  if (state.diving) return; // the wraiths cannot follow into the deep
   const night = nightFactor(state.dayT);
   const unlit = LIGHTHOUSES.length - state.lit.size;
   if (night > 0.55 && state.screen === "play" && !state.paused && !state.dialogue) {
@@ -918,7 +1072,8 @@ function update(dt) {
   if (state.shot) {
     // Screenshot scenes hold their composition; only weather and wildlife move.
   } else if (!state.dialogue && !state.showMap && !state.showUpgrades && !state.showJournal) {
-    if (state.flying) updateBalloon(dt);
+    if (state.diving) updateDiving(dt);
+    else if (state.flying) updateBalloon(dt);
     else if (state.sailing) updateSkiff(dt);
     else if (state.driving) updateCart(dt);
     else if (state.riding) updateMount(dt);
@@ -927,7 +1082,9 @@ function update(dt) {
     state.cart.speed *= Math.pow(0.4, dt);
     rollCart(dt);
   }
-  state.player.moving = state.flying
+  state.player.moving = state.diving
+    ? Math.hypot(state.player.vx, state.player.vy) > 24
+    : state.flying
     ? Math.hypot(state.balloon.vx, state.balloon.vy) > 24
     : state.sailing
       ? Math.abs(state.skiff.speed) > 24
@@ -939,10 +1096,16 @@ function update(dt) {
   if (state.player.moving) state.player.walk += dt * (state.driving || state.riding || state.flying || state.sailing ? 4 : 11);
 
   if (!state.shot) {
-    collectShells();
-    collectRelics();
-    collectShrines();
-    collectBells();
+    if (state.diving) {
+      if (!state.dialogue && !state.showMap && !state.showUpgrades && !state.showJournal) {
+        collectPearls();
+      }
+    } else {
+      collectShells();
+      collectRelics();
+      collectShrines();
+      collectBells();
+    }
     updateWraiths(dt);
     updateRaces();
     updatePrompt();
@@ -1201,8 +1364,12 @@ function collectShells() {
 
 function updatePrompt() {
   if (state.dialogue || state.showMap || state.showUpgrades || state.showJournal) { state.prompt = null; return; }
+  if (state.diving) {
+    state.prompt = `C — surface · ○ pearls ${state.pearlsFound.size}/12 · lantern-breath ${Math.max(0, Math.round(state.oxygen))}%`;
+    return;
+  }
   if (state.flying) { state.prompt = "B — land the tide-balloon"; return; }
-  if (state.sailing) { state.prompt = "V — step ashore · sail the blue channels to ring drowned bells"; return; }
+  if (state.sailing) { state.prompt = "V — step ashore · C — dive the Sea Below · sail the blue channels to ring drowned bells"; return; }
   if (state.riding) { state.prompt = null; return; }
   const lamp = nearestLamp();
   if (lamp && !state.lit.has(lamp.id)) {
@@ -1219,7 +1386,12 @@ function updatePrompt() {
     const balloonDist = Math.hypot(state.balloon.x - state.player.x, state.balloon.y - state.player.y);
     if (balloonDist < 240) { state.prompt = "B — board the tide-balloon"; return; }
     const skiffDist = Math.hypot(state.skiff.x - state.player.x, state.skiff.y - state.player.y);
-    if (skiffDist < 230) { state.prompt = "V — board the tide-skiff and sail the flooded channels"; return; }
+    if (skiffDist < 230) { state.prompt = "V — board the tide-skiff · C — dive the Sea Below"; return; }
+    const channel = nearestChannel(state.player.x, state.player.y);
+    if (channel.dist < 62 + tideLevel(state) * 105) {
+      state.prompt = "C — dive beneath the channel to the sunken first Ember Port";
+      return;
+    }
   } else {
     state.prompt = null;
     return;
@@ -1228,13 +1400,15 @@ function updatePrompt() {
 }
 
 function updateCamera(dt) {
-  const focus = state.flying ? state.balloon : state.sailing ? state.skiff : state.driving ? state.cart : state.riding ? state.mount : state.player;
-  const lookX = state.flying ? state.balloon.vx * 0.3
+  const focus = state.diving ? state.player : state.flying ? state.balloon : state.sailing ? state.skiff : state.driving ? state.cart : state.riding ? state.mount : state.player;
+  const lookX = state.diving ? state.player.vx * 0.3
+    : state.flying ? state.balloon.vx * 0.3
     : state.sailing ? state.skiff.vx * 0.32
     : state.driving ? state.cart.vx * 0.32
     : state.riding ? Math.cos(state.mount.angle) * state.mount.speed * 0.3
     : state.player.vx * 0.18;
-  const lookY = state.flying ? state.balloon.vy * 0.3
+  const lookY = state.diving ? state.player.vy * 0.3
+    : state.flying ? state.balloon.vy * 0.3
     : state.sailing ? state.skiff.vy * 0.32
     : state.driving ? state.cart.vy * 0.32
     : state.riding ? Math.sin(state.mount.angle) * state.mount.speed * 0.3
@@ -1337,6 +1511,18 @@ function nightFactor(dayT) {
 
 function render() {
   g.setTransform(view.dpr, 0, 0, view.dpr, 0, 0);
+  if (state.diving && state.screen === "play") {
+    drawUnderwater(g, state, view);
+    g.save();
+    g.translate(view.w / 2, view.h / 2);
+    g.scale(state.camera.zoom, state.camera.zoom);
+    g.translate(-state.camera.x, -state.camera.y);
+    drawParticles();
+    g.restore();
+    drawVignette();
+    drawHud(g, state, view);
+    return;
+  }
   g.fillStyle = "#2f8296";
   g.fillRect(0, 0, view.w, view.h);
   const night = nightFactor(state.dayT);

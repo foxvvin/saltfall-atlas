@@ -1,6 +1,6 @@
 // shots.js — deterministic scenes for the entry screenshots, reached with
 // ?shot=cover|port|night|map. Each places the courier in a real moment of
-// play (sailing the flooded channel at dusk while wraiths rise, market
+// play (diving the sunken first Ember Port for tide pearls, market
 // day in Ember Port, the fireworks finale under the aurora, the atlas
 // open) so the screenshots are honest renders of the game's own code.
 
@@ -15,37 +15,38 @@ export function applyShot(state, name) {
   state.screen = "play";
   state.shot = name;
   if (name === "cover") {
-    // Dusk on the flooded channel: the courier sails the tide-skiff past
-    // a ringing drowned bell toward the Salt Psalm Light, the striped
-    // tide-balloon drifts overhead, Brine the giant crab waits on the
-    // bank, salt wraiths rise in the gathering dark and the Dust
-    // Leviathan crosses the top of the frame — sailing, flying, riding,
-    // bells, wraiths and the next lamp in one frame.
-    state.dayT = 0.8;
+    // The Sea Below: the courier dives the flooded channel into the
+    // sunken first Ember Port — drowned tower with lit windows, a giant
+    // clam opening on a tide pearl, coral gardens, fish schools and
+    // Mother Tide the great sea turtle crossing the god rays, while the
+    // quest card counts lamps, shrines, bells and pearls above.
+    state.dayT = 0.5;
     state.lit = new Set(["ember", "glassspire", "dunecrown", "coralmother"]);
     state.shrinesLit = new Set([0, 1, 2, 3, 4]);
     state.bellsRung = new Set([0, 1, 2, 3]);
+    state.pearlsFound = new Set([1, 2, 3, 4, 5, 6]);
     state.hearts = 4;
     state.wraithsBanished = 7;
-    state.shells = 14;
-    state.shellsFound = new Set([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]);
+    state.shells = 17;
+    state.shellsFound = new Set(Array.from({ length: 14 }, (_, i) => i));
     state.relicsFound = new Set([0, 1, 2, 3, 4, 5]);
     state.letterStage = 2;
     state.raceBest = { harbour: 49.2 };
     state.upgrades = { sail: 2, wheels: 1, lantern: 2 };
+    state.diving = true;
+    state.oxygen = 78;
     state.sailing = true;
-    state.skiff = { x: 2020, y: 2040, angle: -0.42, speed: 520, vx: 470, vy: -190 };
-    state.player.x = state.skiff.x;
-    state.player.y = state.skiff.y;
-    state.player.angle = -0.42;
-    state.balloon = { x: 2420, y: 1680, angle: -0.15, vx: 420, vy: -40, alt: 1 };
-    state.spirit = { x: 2260, y: 1860 };
-    state.cart.x = 2620; state.cart.y = 2240; state.cart.angle = -0.5; state.cart.speed = 0;
-    state.mount = { x: 1660, y: 2100, angle: -0.1, speed: 0 };
-    state.leviathan = { x: 2700, y: 1380, angle: 0.05 };
-    state.wraiths = [wraith(1760, 1840, 1.3), wraith(1880, 1720, 4.1), wraith(2620, 2050, 7.7)];
-    state.flareAge = 0.22;
-    state.camera.x = 2160; state.camera.y = 1880;
+    state.skiff = { x: 4300, y: 3060, angle: -0.7, speed: 0, vx: 0, vy: 0 };
+    state.player.x = 3740;
+    state.player.y = 2970;
+    state.player.angle = -0.18;
+    state.player.moving = true;
+    state.balloon = { x: 4620, y: 3000, angle: -0.4, vx: 0, vy: 0, alt: 0.55 };
+    state.spirit = { x: 4460, y: 2980 };
+    state.cart.x = 4520; state.cart.y = 3410; state.cart.speed = 0;
+    state.mount = { x: 4040, y: 3360, angle: 0.4, speed: 0 };
+    state.leviathan = { x: 3300, y: 2400, angle: 0.3 };
+    state.camera.x = 4060; state.camera.y = 2900;
   } else if (name === "port") {
     // Market day in Ember Port: houses, striped stalls, bunting, boats,
     // townsfolk, Pell the lantern spirit — and Mira with the next letter,
@@ -55,6 +56,7 @@ export function applyShot(state, name) {
     state.lit = new Set(["ember", "glassspire"]);
     state.shrinesLit = new Set([0, 7]);
     state.bellsRung = new Set([0]);
+    state.pearlsFound = new Set([0, 8]);
     state.hearts = 5;
     state.shells = 9;
     state.shellsFound = new Set([0, 1, 2, 3, 4, 5, 6, 7, 8]);
@@ -83,6 +85,7 @@ export function applyShot(state, name) {
     state.lit = new Set(["ember", "glassspire", "dunecrown", "coralmother", "saltpsalm", "wrecklantern", "lasttide"]);
     state.shrinesLit = new Set([0, 1, 2, 3, 4, 5, 6, 7, 8]);
     state.bellsRung = new Set([0, 1, 2, 3, 4, 5, 6, 7]);
+    state.pearlsFound = new Set(Array.from({ length: 12 }, (_, i) => i));
     state.hearts = 5;
     state.wraithsBanished = 23;
     state.shells = 21;
@@ -121,6 +124,7 @@ export function applyShot(state, name) {
     state.lit = new Set(["ember", "glassspire", "dunecrown", "coralmother"]);
     state.shrinesLit = new Set([0, 1, 2, 3, 4]);
     state.bellsRung = new Set([0, 1, 2, 3]);
+    state.pearlsFound = new Set([0, 1, 2, 3, 4, 5, 6]);
     state.hearts = 5;
     state.shells = 14;
     state.shellsFound = new Set(Array.from({ length: 14 }, (_, i) => i));

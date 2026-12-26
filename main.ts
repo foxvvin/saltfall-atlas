@@ -2,11 +2,14 @@
 // files (index.html plus ES modules, no library, no network request): a
 // courier crosses a 5200x3800 dried sea on foot, under sail, astride a giant
 // salt crab, under a striped tide-balloon and aboard a tide-skiff on the
-// flooding channels to light seven tide lighthouses, wake nine sky shrines
-// and ring eight drowned bells across five biomes, delivering six letters,
+// flooding channels to light seven tide lighthouses, wake nine sky shrines,
+// ring eight drowned bells and dive beneath the channels to the sunken
+// first Ember Port for twelve tide pearls across five biomes and one
+// drowned city, delivering six letters,
 // racing three checkpoint courses and three rival couriers, gathering twelve
 // atlas relics and twenty-four shells in a living port town, with a lantern
-// spirit companion, salt wraiths hunting the lantern after dark, a Dust
+// spirit companion, Mother Tide the great sea turtle, salt wraiths
+// hunting the lantern after dark, a Dust
 // Leviathan, day/night, aurora, meteor showers, fireworks, sandstorms and
 // procedural audio.
 // This program

@@ -11,15 +11,18 @@ tide-skiff sailing the flooding channels**, follow the lamp road on your
 atlas, deliver the letters the sea never did, race the checkpoint gates
 and the rival couriers, wake the **9 sky shrines** of the Returning Tide
 constellation, ring the **8 drowned bells** to raise the returning sea,
-and relight the **7 tide lighthouses** before the tide forgets the way
-home. After dark **salt wraiths hunt your lantern** — flare it (Q) or
+**dive beneath the channels into the sunken first Ember Port** to gather
+the **12 tide pearls**, and relight the **7 tide lighthouses** before
+the tide forgets the way home. After dark **salt wraiths hunt your lantern** — flare it (Q) or
 shelter in a lit lamp's light. Overhead, the **Dust Leviathan** swims the
 sandstorm sky; sail in its shadow and the wind doubles. Pell the lantern
 spirit drifts at your shoulder the whole way.
 
 ## The world, by the numbers
 
-- **1 open world**, 5200 × 3800, crossable end to end on foot or by vehicle
+- **2 open worlds in one**: the 5200 × 3800 dried sea above, and the
+  **sunken first Ember Port below** the flooded channels — drowned houses
+  with lit windows, coral gardens, fish schools and god rays
 - **7 tide lighthouses** in one quest chain, each with its own colours, beams and story
 - **5 biomes**: Coral Forest, Salt Flats, Glass Dunes, Shipwreck Graveyard, Lighthouse Port
 - **1 living port town**: Ember Port — 14 houses with lit windows and chimney
@@ -37,18 +40,27 @@ spirit drifts at your shoulder the whole way.
 - **9 sky shrines** — crystal obelisks in rings of standing stones, joined
   on the atlas as the Returning Tide constellation; walk or fly into a ring
   to wake one, and all nine loose a festival over Ember Port
-- **5 ways to travel**: walking with a lantern, a wind-driven sail-cart with
+- **6 ways to travel**: walking with a lantern, a wind-driven sail-cart with
   drift and gusts, **Brine, a rideable giant salt crab** who outruns the
   cart off-road (R to whistle and ride), the **tide-balloon** (B to board
   and land) drifting over the whole sea with harbour lanterns hung from
   its ropes, and the **tide-skiff** (V to board) — a striped-sail harbour
   boat that runs fast in the deep flooded channels and grinds aground on
-  dry salt — plus **Pell, a lantern-spirit companion**, and **3 rival
+  dry salt, and **diving** (C in deep water) in a brass helmet with a
+  lantern that burns under water — plus **Pell, a lantern-spirit
+  companion**, **Mother Tide the great sea turtle**, and **3 rival
   couriers** racing the lamp road in coloured sails
 - **The returning sea**: three flooded **tide channels** visibly widen and
   deepen as lamps, shrines and bells wake; **8 drowned bells** moored in
   the water ring as you sail through their ripples, each raising the tide
   further (all eight loose a festival)
+- **The Sea Below**: press **C** in deep channel water to dive the sunken
+  streets — **12 tide pearls** in giant clams (+3 shells each, all twelve
+  loose a festival), a **lantern-breath** meter refilled at **bubble
+  vents** and in **Mother Tide's slipstream**, coral gardens, fish
+  schools, drowned ruins with lit windows, and safety from the wraiths,
+  who cannot follow you down. Run out of breath and you burst to the
+  surface a heart poorer
 - **Salt wraiths after dark**: pale mist hunters rise wherever lamps are
   still unlit and chase your lantern (5 hearts; touch costs one, losing
   them all wakes you at the nearest lit lamp). **Q — lantern flare**
@@ -62,7 +74,8 @@ spirit drifts at your shoulder the whole way.
   channels** that widen as the water returns, and the Dust Leviathan
 - **An atlas that matches the world**: minimap with the gold route, a full
   parchment map (M) with inked coastlines, biome icons, town, races, relics,
-  the shrine constellation, the tide-balloon and the Leviathan's position,
+  the shrine constellation, drowned bells, tide pearls, the tide-balloon
+  and the Leviathan's position,
   plus a courier's journal (J) tracking every errand
 - **Procedural audio**: wind, a plucked pentatonic melody, shell chimes, lamp bells
 - **Autosave** in the browser; continue the crossing where you left it
@@ -76,10 +89,11 @@ spirit drifts at your shoulder the whole way.
 | R | Whistle for Brine · ride / dismount the giant crab |
 | B | Board / land the tide-balloon (ring the harbour bell to summon it) |
 | V | Board / leave the tide-skiff (whistle to call her down the channel) |
+| C | Dive beneath the channel / surface — gather tide pearls, mind your breath |
 | Q | Lantern flare — banish salt wraiths after dark |
 | X | Abandon the current race |
 | F | Light a lighthouse |
-| Shift | Run · catch a gust in the cart / skiff · surge on Brine |
+| Shift | Run · catch a gust in the cart / skiff · surge on Brine · surge while diving |
 | Space | Brake |
 | M / Tab | Open the parchment atlas |
 | J | Courier's journal — lamps, letters, relics, races |
@@ -107,6 +121,7 @@ mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts
 - `game/src/expansion.js` — Ember Port town life, Brine the giant crab, the Dust Leviathan, relics, race gates, tide channels
 - `game/src/sky.js` — the tide-balloon, 9 sky shrines, Pell the lantern spirit, rival couriers, fireworks, sky lanterns, meteor showers
 - `game/src/tide.js` — the returning sea: flooded channels, tide-skiff, 8 drowned bells, salt wraiths, lantern flare
+- `game/src/deep.js` — the Sea Below: sunken first Ember Port, 12 tide pearls, bubble vents, Mother Tide, fish schools, the diver
 - `game/src/hud.js` — quest card, minimap, parchment atlas, journal, dialogue, upgrades, title
 - `game/src/audio.js` — procedural wind, melody, chimes and bells
 - `game/src/shots.js` — the deterministic scenes behind the entry screenshots
