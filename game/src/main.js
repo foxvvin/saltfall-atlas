@@ -1,5 +1,7 @@
-// main.js — Saltfall Atlas: a sail-cart courier crosses a dried sea to light
-// seven tide lighthouses. This file owns state, input, physics, quests, the
+// main.js — Saltfall Atlas: a courier crosses a dried sea to light seven
+// tide lighthouses and wake nine sky shrines, on foot, by sail-cart,
+// astride a giant crab and under a striped tide-balloon. This file owns
+// state, input, physics, quests, the
 // day/night and sandstorm cycle, saving, and the render loop that y-sorts
 // the world so lighthouses and coral trees stand over the courier.
 
@@ -18,6 +20,11 @@ import {
   drawCrab, drawShell,
 } from "./actors.js";
 import { drawHud, UPGRADE_DEFS } from "./hud.js";
+import {
+  SKY_SHRINES, RIVAL_CARAVAN, rivalCartAt, drawRivalCart, drawSkyShrine,
+  drawTideBalloon, drawBalloonShadow, drawLanternSpirit, createFirework,
+  updateFireworks, drawFireworks, drawSkyLanterns, drawMeteorShower,
+} from "./sky.js";
 import { AtlasAudio } from "./audio.js";
 import { applyShot } from "./shots.js";
 
@@ -69,6 +76,13 @@ const state = {
   birdTimer: 6,
   victoryTimer: 0,
   saveTimer: 0,
+  // The Sky Returns: tide-balloon, constellation shrines, lantern spirit.
+  balloon: { x: 4460, y: 3180, angle: -0.4, vx: 0, vy: 0, alt: 0 },
+  flying: false,
+  shrinesLit: new Set(),
+  spirit: { x: START.x + 64, y: START.y - 70 },
+  fireworks: [],
+  fireworkTimer: 0,
   shot: null,
 };
 
@@ -168,6 +182,12 @@ function handleKeyPress(key) {
   if (key === "e") interact();
   if (key === "f") lightNearestLamp();
   if (key === "r") toggleMount();
+  if (key === "b") toggleBalloon();
+  if (key === "x" && state.race) {
+    const race = RACES.find((r) => r.id === state.race.id);
+    state.race = null;
+    toast(`${race.name} abandoned — the gates will wait for a fairer wind`);
+  }
 }
 
 function handleClick(mx, my) {
@@ -230,6 +250,11 @@ function resetGame() {
   state.race = null;
   state.raceBest = {};
   state.talkedTo = new Set();
+  state.balloon = { x: 4460, y: 3180, angle: -0.4, vx: 0, vy: 0, alt: 0 };
+  state.flying = false;
+  state.shrinesLit = new Set();
+  state.spirit = { x: START.x + 64, y: START.y - 70 };
+  state.fireworks = [];
   state.dayT = 0.4;
   state.waypoint = null;
   state.dialogue = null;
@@ -254,6 +279,9 @@ function saveGame() {
       letterStage: state.letterStage,
       letterCarrying: state.letterCarrying,
       raceBest: state.raceBest,
+      shrinesLit: [...state.shrinesLit],
+      balloon: { x: state.balloon.x, y: state.balloon.y, angle: state.balloon.angle },
+      race: state.race ? { id: state.race.id, gate: state.race.gate, elapsed: state.time - state.race.startedAt } : null,
       dayT: state.dayT,
     }));
     state.hasSave = true;
@@ -282,6 +310,12 @@ function loadGame() {
     state.letterStage = save.letterStage || 0;
     state.letterCarrying = Boolean(save.letterCarrying);
     state.raceBest = save.raceBest || {};
+    state.shrinesLit = new Set(save.shrinesLit || []);
+    if (save.balloon) state.balloon = { ...save.balloon, vx: 0, vy: 0, alt: 0 };
+    state.flying = false;
+    if (save.race) {
+      state.race = { id: save.race.id, gate: save.race.gate, startedAt: state.time - (save.race.elapsed || 0) };
+    }
     state.dayT = save.dayT ?? 0.4;
     return true;
   } catch { return false; }
@@ -316,7 +350,7 @@ function nearestLamp(maxDist = 170) {
 }
 
 function toggleMount() {
-  if (state.driving || state.dialogue) return;
+  if (state.driving || state.dialogue || state.flying) return;
   if (state.riding) {
     state.riding = false;
     state.player.x = state.mount.x - 90;
@@ -344,6 +378,7 @@ function toggleMount() {
 
 function interact() {
   if (state.dialogue) { advanceDialogue(); return; }
+  if (state.flying) { toggleBalloon(); return; }
   if (state.riding) { toggleMount(); return; }
   if (!state.driving) {
     const npc = nearestNpc();
@@ -374,35 +409,44 @@ function advanceDialogue() {
   if (!d) return;
   if (d.line < d.npc.lines.length - 1) { d.line++; return; }
   state.dialogue = null;
+  let letterToast = null;
   // The letter chain: six undelivered letters, carried in order.
   const letter = LETTERS[state.letterStage];
   if (letter && !state.letterCarrying && d.npc.id === letter.from) {
     state.letterCarrying = true;
     const reader = NPCS.find((n) => n.id === letter.to);
-    toast(`Letter taken: carry ${letter.item} to ${reader.name} (${state.letterStage + 1}/6)`);
+    letterToast = `Letter taken: carry ${letter.item} to ${reader.name} (${state.letterStage + 1}/6)`;
+    toast(letterToast);
     saveGame();
-    return;
-  }
+    if (!((d.npc.id === "mira" && state.parcel === "none") ||
+          (d.npc.id === "tovin" && state.parcel === "carrying"))) return;
+  } else 
   if (letter && state.letterCarrying && d.npc.id === letter.to) {
     state.letterCarrying = false;
     state.letterStage++;
     state.shells += 4;
     audio.chime();
-    toast(state.letterStage >= LETTERS.length
+    letterToast = state.letterStage >= LETTERS.length
       ? "Last letter delivered — the dried sea has no undelivered mail. +4 shells"
-      : `Delivered ${letter.item} — +4 shells. ${LETTERS.length - state.letterStage} letters remain`);
+      : `Delivered ${letter.item} — +4 shells. ${LETTERS.length - state.letterStage} letters remain`;
+    toast(letterToast);
     saveGame();
-    return;
+    if (!((d.npc.id === "mira" && state.parcel === "none") ||
+          (d.npc.id === "tovin" && state.parcel === "carrying"))) return;
   }
   // Side quests resolve as the conversation ends.
   if (d.npc.id === "mira" && state.parcel === "none") {
     state.parcel = "carrying";
-    toast("Parcel taken: deliver Mira's sailcloth to Tovin in the Glass Dunes");
+    toast(letterToast
+      ? `${letterToast} · Parcel taken: Mira's sailcloth for Tovin`
+      : "Parcel taken: deliver Mira's sailcloth to Tovin in the Glass Dunes");
   } else if (d.npc.id === "tovin" && state.parcel === "carrying") {
     state.parcel = "delivered";
     state.shells += 5;
     audio.chime();
-    toast("Sailcloth delivered — Tovin pays 5 tide shells");
+    toast(letterToast
+      ? `${letterToast} · Sailcloth delivered — +5 shells`
+      : "Sailcloth delivered — Tovin pays 5 tide shells");
   } else if (d.npc.id === "pippa" && !state.pippaRewarded && state.shellsFound.size >= 8) {
     state.pippaRewarded = true;
     state.shells += 3;
@@ -422,7 +466,8 @@ function lightNearestLamp() {
   burst(lh.x, lh.y - 300, "#ffd166", 46, 240);
   burst(lh.x, lh.y - 120, lh.hue, 30, 180);
   if (state.lit.size >= LIGHTHOUSES.length) {
-    state.victoryTimer = 1.6;
+    state.victoryTimer = 2.4;
+    launchFireworks(7);
     toast(`${lh.name} burns — all seven lamps are lit`);
   } else {
     const next = LIGHTHOUSES.find((l) => !state.lit.has(l.id));
@@ -430,6 +475,115 @@ function lightNearestLamp() {
   }
   announce(`${lh.name} lit. ${state.lit.size} of 7 lamps burning.`);
   saveGame();
+}
+
+// The tide-balloon: B boards it where it is moored, B again lands.
+// Far from it, B rings the harbour bell and Mira's crew walks it over.
+function toggleBalloon() {
+  if (state.driving || state.riding || state.dialogue) return;
+  if (state.flying) {
+    state.flying = false;
+    state.balloon.alt = 0;
+    state.balloon.vx = 0; state.balloon.vy = 0;
+    state.player.x = state.balloon.x - 86;
+    state.player.y = state.balloon.y + 54;
+    burst(state.balloon.x, state.balloon.y + 40, "#f2cc8f", 18, 120);
+    toast("The tide-balloon settles onto the salt. B to fly again");
+    saveGame();
+    return;
+  }
+  const d = Math.hypot(state.balloon.x - state.player.x, state.balloon.y - state.player.y);
+  if (d < 240) {
+    state.flying = true;
+    audio.sailFlap();
+    toast("Aboard the tide-balloon — WASD to drift, Shift for a following wind, B to land");
+  } else {
+    state.balloon.x = state.player.x + 170;
+    state.balloon.y = state.player.y - 40;
+    state.balloon.alt = 0;
+    burst(state.balloon.x, state.balloon.y - 160, "#f4845f", 24, 160);
+    toast("You ring the harbour bell. The tide-balloon is walked over — press B to board");
+  }
+  saveGame();
+}
+
+function updateBalloon(dt) {
+  const b = state.balloon;
+  const input = inputVector();
+  const top = state.keys.has("shift") ? 760 : 540;
+  const windX = Math.cos(state.windAngle) * 92;
+  const windY = Math.sin(state.windAngle) * 52;
+  const targetVx = (input.active ? input.x * top : 0) + windX;
+  const targetVy = (input.active ? input.y * top * 0.86 : 0) + windY;
+  const blend = 1 - Math.exp(-0.85 * dt);
+  b.vx += (targetVx - b.vx) * blend;
+  b.vy += (targetVy - b.vy) * blend;
+  if (input.active) b.angle = Math.atan2(input.y, input.x);
+  b.x += b.vx * dt;
+  b.y += b.vy * dt;
+  b.alt += (1 - b.alt) * Math.min(1, dt * 1.6);
+  clampToWorld(b);
+  state.player.x = b.x;
+  state.player.y = b.y;
+  state.player.angle = b.angle;
+  if (Math.random() < dt * 9) {
+    spawnParticle(b.x - 30 + Math.random() * 60, b.y - 60, "rgba(255,224,140,0.65)", 26, 6);
+  }
+}
+
+// Lighting a sky shrine: walk or fly into its ring of stones.
+function collectShrines() {
+  for (const shrine of SKY_SHRINES) {
+    if (state.shrinesLit.has(shrine.id)) continue;
+    const reach = state.flying ? 190 : 108;
+    if (Math.hypot(shrine.x - state.player.x, shrine.y - state.player.y) < reach) {
+      state.shrinesLit.add(shrine.id);
+      state.shells += 3;
+      audio.lampBell();
+      burst(shrine.x, shrine.y - 150, shrine.hue, 44, 230);
+      if (state.shrinesLit.size >= SKY_SHRINES.length) {
+        state.shells += 10;
+        toast("All nine sky shrines burn — the constellation of the Returning Tide is whole. +13 shells");
+        launchFireworks(7);
+      } else {
+        toast(`${shrine.name} wakes (${state.shrinesLit.size}/9 sky shrines) — +3 shells`);
+      }
+      announce(`${shrine.name} lit. ${state.shrinesLit.size} of 9 sky shrines burning.`);
+      saveGame();
+    }
+  }
+}
+
+const FIREWORK_HUES = ["#ffd166", "#ef476f", "#8fd0a8", "#7fd8c9", "#c77dbb", "#f4a261"];
+function launchFireworks(count) {
+  for (let i = 0; i < count; i++) {
+    state.fireworks.push(createFirework(
+      state.player.x + (Math.random() - 0.5) * 900,
+      state.player.y - 380 - Math.random() * 260,
+      FIREWORK_HUES[Math.floor(Math.random() * FIREWORK_HUES.length)]));
+  }
+}
+
+// Festival logic: once every lamp or every shrine burns, Ember Port
+// celebrates after dark, and Pell the lantern spirit keeps station.
+function updateSky(dt) {
+  if (!state.shot) state.fireworks = updateFireworks(state.fireworks, dt);
+  const festival = state.lit.size >= LIGHTHOUSES.length ||
+    state.shrinesLit.size >= SKY_SHRINES.length;
+  if (festival && !state.shot && state.screen === "play" && !state.paused) {
+    state.fireworkTimer -= dt;
+    if (state.fireworkTimer <= 0) {
+      state.fireworkTimer = 1.5 + Math.random() * 1.4;
+      launchFireworks(1);
+    }
+  }
+  if (state.shot) return;
+  const orbit = state.time * 0.9;
+  const anchorX = state.player.x + Math.cos(orbit) * 74;
+  const anchorY = state.player.y - 96 + Math.sin(orbit * 1.7) * 16;
+  const blend = 1 - Math.exp(-2.6 * dt);
+  state.spirit.x += (anchorX - state.spirit.x) * blend;
+  state.spirit.y += (anchorY - state.spirit.y) * blend;
 }
 
 function buyUpgrade(def) {
@@ -451,6 +605,7 @@ function buyUpgrade(def) {
 function update(dt) {
   state.time += dt;
   updateParticles(dt);
+  updateSky(dt);
   updateCrabs(dt);
   updateBirds(dt);
   updateLeviathan(dt);
@@ -470,23 +625,27 @@ function update(dt) {
   if (state.shot) {
     // Screenshot scenes hold their composition; only weather and wildlife move.
   } else if (!state.dialogue && !state.showMap && !state.showUpgrades && !state.showJournal) {
-    if (state.driving) updateCart(dt);
+    if (state.flying) updateBalloon(dt);
+    else if (state.driving) updateCart(dt);
     else if (state.riding) updateMount(dt);
     else updateWalking(dt);
   } else if (state.driving) {
     state.cart.speed *= Math.pow(0.4, dt);
     rollCart(dt);
   }
-  state.player.moving = state.driving
-    ? Math.abs(state.cart.speed) > 24
-    : state.riding
-      ? Math.abs(state.mount.speed) > 24
-      : Math.hypot(state.player.vx, state.player.vy) > 24;
-  if (state.player.moving) state.player.walk += dt * (state.driving || state.riding ? 4 : 11);
+  state.player.moving = state.flying
+    ? Math.hypot(state.balloon.vx, state.balloon.vy) > 24
+    : state.driving
+      ? Math.abs(state.cart.speed) > 24
+      : state.riding
+        ? Math.abs(state.mount.speed) > 24
+        : Math.hypot(state.player.vx, state.player.vy) > 24;
+  if (state.player.moving) state.player.walk += dt * (state.driving || state.riding || state.flying ? 4 : 11);
 
   if (!state.shot) {
     collectShells();
     collectRelics();
+    collectShrines();
     updateRaces();
     updatePrompt();
     updateCamera(dt);
@@ -620,6 +779,11 @@ function updateRaces() {
     return;
   }
   const race = RACES.find((r) => r.id === state.race.id);
+  if (state.time - state.race.startedAt > 240) {
+    state.race = null;
+    toast(`${race.name} called off — four minutes is a long race, courier`);
+    return;
+  }
   const [gx, gy] = race.gates[state.race.gate];
   if (Math.hypot(gx - cart.x, gy - cart.y) < 96) {
     burst(gx, gy - 60, "#ffd166", 24, 190);
@@ -739,6 +903,7 @@ function collectShells() {
 
 function updatePrompt() {
   if (state.dialogue || state.showMap || state.showUpgrades || state.showJournal) { state.prompt = null; return; }
+  if (state.flying) { state.prompt = "B — land the tide-balloon"; return; }
   if (state.riding) { state.prompt = null; return; }
   const lamp = nearestLamp();
   if (lamp && !state.lit.has(lamp.id)) {
@@ -751,7 +916,9 @@ function updatePrompt() {
     const cartDist = Math.hypot(state.cart.x - state.player.x, state.cart.y - state.player.y);
     if (cartDist < 150) { state.prompt = "E — board the sail-cart · R — ride Brine"; return; }
     const mountDist = Math.hypot(state.mount.x - state.player.x, state.mount.y - state.player.y);
-    if (mountDist < 210) { state.prompt = "R — ride Brine the giant salt crab"; return; }
+    if (mountDist < 210) { state.prompt = "R — ride Brine the giant salt crab · B — tide-balloon"; return; }
+    const balloonDist = Math.hypot(state.balloon.x - state.player.x, state.balloon.y - state.player.y);
+    if (balloonDist < 240) { state.prompt = "B — board the tide-balloon"; return; }
   } else {
     state.prompt = null;
     return;
@@ -760,11 +927,13 @@ function updatePrompt() {
 }
 
 function updateCamera(dt) {
-  const focus = state.driving ? state.cart : state.riding ? state.mount : state.player;
-  const lookX = state.driving ? state.cart.vx * 0.32
+  const focus = state.flying ? state.balloon : state.driving ? state.cart : state.riding ? state.mount : state.player;
+  const lookX = state.flying ? state.balloon.vx * 0.3
+    : state.driving ? state.cart.vx * 0.32
     : state.riding ? Math.cos(state.mount.angle) * state.mount.speed * 0.3
     : state.player.vx * 0.18;
-  const lookY = state.driving ? state.cart.vy * 0.32
+  const lookY = state.flying ? state.balloon.vy * 0.3
+    : state.driving ? state.cart.vy * 0.32
     : state.riding ? Math.sin(state.mount.angle) * state.mount.speed * 0.3
     : state.player.vy * 0.18;
   const blend = 1 - Math.exp(-3.4 * dt);
@@ -883,7 +1052,9 @@ function render() {
     tx * TERRAIN_SCALE, ty * TERRAIN_SCALE, viewW * TERRAIN_SCALE, viewH * TERRAIN_SCALE,
     tx, ty, viewW, viewH);
 
-  drawTideChannels(g, state.time, state.lit.size / LIGHTHOUSES.length, night);
+  drawTideChannels(g, state.time,
+    Math.max(state.lit.size / LIGHTHOUSES.length, state.shrinesLit.size / SKY_SHRINES.length * 0.7), night);
+  drawBalloonShadow(g, state.balloon, state.time);
   drawCloudShadows(camX, camY, viewW, viewH);
   drawRouteLine();
   if (state.waypoint) drawWaypoint();
@@ -961,6 +1132,21 @@ function render() {
       drawables.push({ y: folk.y, draw: () => drawTownsfolk(g, folk, state.time) });
     }
   }
+  for (const shrine of SKY_SHRINES) {
+    if (Math.abs(shrine.x - camX) < viewW / 2 + 320 && Math.abs(shrine.y - camY) < viewH / 2 + 420) {
+      drawables.push({
+        y: shrine.y,
+        draw: () => drawSkyShrine(g, shrine, state.shrinesLit.has(shrine.id), state.time, night),
+      });
+    }
+  }
+  // Rival couriers racing the lamp road, dust and all.
+  for (const rival of RIVAL_CARAVAN) {
+    const pos = rivalCartAt(rival, state.time);
+    if (Math.abs(pos.x - camX) < viewW / 2 + 260 && Math.abs(pos.y - camY) < viewH / 2 + 300) {
+      drawables.push({ y: pos.y, draw: () => drawRivalCart(g, rival, pos, state.time) });
+    }
+  }
   // Brine the giant crab, with the courier in the saddle when riding.
   drawables.push({
     y: state.mount.y,
@@ -994,7 +1180,7 @@ function render() {
       }
     },
   });
-  if (!state.driving && !state.riding) {
+  if (!state.driving && !state.riding && !state.flying) {
     drawables.push({
       y: state.player.y,
       draw: () => drawPerson(g, state.player.x, state.player.y, {
@@ -1015,17 +1201,27 @@ function render() {
       Math.abs(state.leviathan.y - camY) < viewH / 2 + 620) {
     drawLeviathan(g, state.leviathan, state.time);
   }
+  drawSkyLanterns(g, state.time, night, camX, camY, viewW, viewH);
+  // The tide-balloon floats over the world; Pell keeps station nearby.
+  if (Math.abs(state.balloon.x - camX) < viewW / 2 + 420 &&
+      Math.abs(state.balloon.y - camY) < viewH / 2 + 520) {
+    drawTideBalloon(g, state.balloon, state.time, state.flying);
+  }
+  if (state.screen === "play") drawLanternSpirit(g, state.spirit, state.time, night);
   drawParticles();
   drawBirds();
   if (night > 0.3) drawFireflies(night);
   g.restore();
 
   drawSkyTint(night);
+  drawMeteorShower(g, view, state.time, night,
+    0.25 + 0.75 * (state.shrinesLit.size / SKY_SHRINES.length));
   // Place labels sit above the sky tint so they stay readable after dark.
   g.save();
   g.translate(view.w / 2, view.h / 2);
   g.scale(zoom, zoom);
   g.translate(-camX, -camY);
+  drawFireworks(g, state.fireworks);
   drawLabels(night);
   g.restore();
   if (state.storm > 0) drawStorm();
@@ -1193,7 +1389,9 @@ function drawSkyTint(night) {
     }
     // Aurora over the dried sea, brighter with every lamp lit: the tide
     // remembering itself in the sky.
-    const auroraStrength = night * (0.35 + 0.65 * (state.lit.size / LIGHTHOUSES.length));
+    const auroraStrength = night * Math.min(1, 0.3 +
+      0.4 * (state.lit.size / LIGHTHOUSES.length) +
+      0.4 * (state.shrinesLit.size / SKY_SHRINES.length));
     g.save();
     g.globalCompositeOperation = "lighter";
     for (let band = 0; band < 3; band++) {

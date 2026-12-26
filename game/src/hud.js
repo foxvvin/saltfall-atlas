@@ -8,6 +8,7 @@ import {
   RELICS, LETTERS, RACES, HOUSES,
 } from "./world.js";
 import { roundRect } from "./actors.js";
+import { SKY_SHRINES } from "./sky.js";
 
 const INK = "#f7ead2";
 const PANEL = "rgba(20,40,48,0.82)";
@@ -71,12 +72,12 @@ function drawQuestCard(g, state) {
     g.beginPath(); g.arc(42 + i * 24, 120, 6.4, 0, Math.PI * 2); g.fill();
   });
   // Secondary errands line: letters, relics, races — the living world.
-  g.font = "600 13.5px Georgia, serif";
+  g.font = "600 12.5px Georgia, serif";
   g.fillStyle = "#9fe8e0";
   const lettersDone = state.letterStage;
   const racesDone = Object.keys(state.raceBest || {}).length;
   g.fillText(
-    `✉ letters ${lettersDone}/6  ·  ❖ relics ${state.relicsFound.size}/12  ·  ⚑ races ${racesDone}/3  ·  J journal`,
+    `✉ letters ${lettersDone}/6 · ❖ relics ${state.relicsFound.size}/12 · ✦ shrines ${state.shrinesLit.size}/9 · ⚑ races ${racesDone}/3`,
     36, 146);
   if (state.race) {
     const race = RACES.find((r) => r.id === state.race.id);
@@ -131,6 +132,19 @@ function drawMinimap(g, state, view) {
     g.strokeStyle = "#fff7e0"; g.lineWidth = 1.4;
     g.beginPath(); g.arc(lx, ly, 5.4, 0, Math.PI * 2); g.stroke();
   }
+  for (const shrine of SKY_SHRINES) {
+    const px2 = x + shrine.x * sx, py2 = y + shrine.y * sy;
+    g.fillStyle = state.shrinesLit.has(shrine.id) ? shrine.hue : "rgba(49,66,78,0.8)";
+    g.save(); g.translate(px2, py2); g.rotate(Math.PI / 4);
+    g.fillRect(-3.2, -3.2, 6.4, 6.4);
+    g.restore();
+  }
+  // The tide-balloon, wherever it is moored.
+  g.fillStyle = "#c8553d";
+  g.beginPath();
+  g.ellipse(x + state.balloon.x * sx, y + state.balloon.y * sy - 4, 5.4, 6.6, 0, 0, Math.PI * 2);
+  g.fill();
+  g.strokeStyle = "#fff7e0"; g.lineWidth = 1.2; g.stroke();
   if (state.waypoint) {
     g.fillStyle = "#ef476f";
     const wx = x + state.waypoint.x * sx, wy = y + state.waypoint.y * sy;
@@ -158,7 +172,7 @@ function drawStatusBar(g, state, view) {
   g.textAlign = "left";
   g.fillStyle = INK;
   g.font = "600 15.5px Georgia, serif";
-  const mode = state.driving ? "Sail-cart" : state.riding ? "Riding Brine" : "On foot";
+  const mode = state.flying ? "Tide-balloon" : state.driving ? "Sail-cart" : state.riding ? "Riding Brine" : "On foot";
   const wind = compassName(state.windAngle);
   const clock = state.storm > 0 ? "Sandstorm!" : dayPhaseName(state.dayT);
   g.fillText(`${mode}  ·  wind to the ${wind}  ·  ${clock}`, 36, y + 27);
@@ -264,7 +278,7 @@ function drawUpgrades(g, state, view) {
 function drawJournal(g, state, view) {
   g.fillStyle = "rgba(10,24,30,0.55)";
   g.fillRect(0, 0, view.w, view.h);
-  const w = 620, h = 520, x = (view.w - w) / 2, y = (view.h - h) / 2;
+  const w = 620, h = 640, x = (view.w - w) / 2, y = (view.h - h) / 2;
   panel(g, x, y, w, h, 22);
   g.textAlign = "center";
   g.fillStyle = GOLD;
@@ -293,9 +307,13 @@ function drawJournal(g, state, view) {
       "Faster than the cart off-road. Shift to surge."],
     ["🐋 The Dust Leviathan", "Circling the salt flats",
       "Sail in its shadow for a doubled wind."],
+    ["✦ Sky Shrines", `${state.shrinesLit.size} / 9 awake`,
+      "Crystal shrines form the Returning Tide constellation. Walk or fly into the ring."],
+    ["🎈 The Tide-Balloon & Pell", state.flying ? "Flying now" : "Press B to board",
+      "A fourth way to travel, with Pell the lantern spirit at your shoulder."],
   ];
   rows.forEach(([title, count, note], i) => {
-    const rowY = y + 104 + i * 56;
+    const rowY = y + 100 + i * 57;
     g.fillStyle = "rgba(247,234,210,0.07)";
     roundRect(g, x + 28, rowY, w - 56, 48, 13); g.fill();
     g.textAlign = "left";
@@ -441,6 +459,34 @@ function drawFullMap(g, state, view) {
     g.fillText(b.name.toUpperCase().split("").join(" "),
       mapX + b.label[0] * sx, mapY + b.label[1] * sy);
   }
+  // The Returning Tide constellation: shrine diamonds joined in order.
+  g.strokeStyle = "rgba(123,44,191,0.55)"; g.lineWidth = 2; g.setLineDash([5, 6]);
+  g.beginPath();
+  SKY_SHRINES.forEach((shrine, i) => {
+    const px2 = mapX + shrine.x * sx, py2 = mapY + shrine.y * sy;
+    i === 0 ? g.moveTo(px2, py2) : g.lineTo(px2, py2);
+  });
+  g.stroke(); g.setLineDash([]);
+  for (const shrine of SKY_SHRINES) {
+    const px2 = mapX + shrine.x * sx, py2 = mapY + shrine.y * sy;
+    const lit = state.shrinesLit.has(shrine.id);
+    if (lit) {
+      const halo = g.createRadialGradient(px2, py2, 0, px2, py2, 26);
+      halo.addColorStop(0, "rgba(199,125,219,0.7)");
+      halo.addColorStop(1, "rgba(199,125,219,0)");
+      g.fillStyle = halo;
+      g.beginPath(); g.arc(px2, py2, 26, 0, Math.PI * 2); g.fill();
+    }
+    g.fillStyle = lit ? shrine.hue : "#5e548e";
+    g.save(); g.translate(px2, py2); g.rotate(Math.PI / 4);
+    g.fillRect(-6, -6, 12, 12);
+    g.strokeStyle = "#fff7e0"; g.lineWidth = 1.8; g.strokeRect(-6, -6, 12, 12);
+    g.restore();
+  }
+  g.fillStyle = "#5e548e";
+  g.font = "italic 700 12.5px Georgia, serif";
+  g.textAlign = "center";
+  g.fillText("9 sky shrines — the Returning Tide", mapX + 2280 * sx, mapY + 1260 * sy);
   // Relics still lost, race starts, the town and the Leviathan.
   for (const relic of RELICS) {
     if (state.relicsFound.has(relic.id)) continue;
@@ -494,6 +540,12 @@ function drawFullMap(g, state, view) {
   g.fillStyle = "#41576e";
   g.font = "italic 700 12.5px Georgia, serif";
   g.fillText("Dust Leviathan", levX, levY - 18);
+  // The tide-balloon on the parchment.
+  const balX = mapX + state.balloon.x * sx, balY = mapY + state.balloon.y * sy;
+  g.fillStyle = "#c8553d";
+  g.beginPath(); g.ellipse(balX, balY - 8, 9, 11, 0, 0, Math.PI * 2); g.fill();
+  g.fillStyle = "#f2cc8f"; g.fillRect(balX - 3, balY - 19, 6, 22);
+  g.fillStyle = "#9a6b3f"; g.fillRect(balX - 5, balY + 5, 10, 7);
   // The courier.
   const px = mapX + state.player.x * sx, py = mapY + state.player.y * sy;
   g.save(); g.translate(px, py); g.rotate(state.player.angle);
@@ -515,7 +567,7 @@ function drawFullMap(g, state, view) {
   g.font = "600 15.5px Georgia, serif";
   g.fillStyle = "#6b4e2e";
   g.fillText(
-    `${state.lit.size}/7 lamps  ·  ${state.shellsFound.size}/24 shells  ·  ${state.relicsFound.size}/12 relics  ·  ${state.letterStage}/6 letters  ·  5 biomes  ·  14 landmarks  ·  3 races  ·  M / Esc — close`,
+    `${state.lit.size}/7 lamps  ·  ${state.shrinesLit.size}/9 sky shrines  ·  ${state.shellsFound.size}/24 shells  ·  ${state.relicsFound.size}/12 relics  ·  ${state.letterStage}/6 letters  ·  5 biomes  ·  14 landmarks  ·  3 races  ·  M / Esc — close`,
     view.w / 2, y + h - 30);
 }
 
@@ -592,10 +644,10 @@ function drawTitle(g, state, view) {
   g.shadowBlur = 0; g.shadowOffsetY = 0;
   g.font = "italic 23px Georgia, serif";
   g.fillStyle = "#ffe9b8";
-  g.fillText("Light 7 tide lighthouses across 5 biomes — on foot, by sail-cart, astride a giant crab", view.w / 2, 244);
+  g.fillText("Light 7 tide lighthouses, wake 9 sky shrines — on foot, sail-cart, giant crab & tide-balloon", view.w / 2, 244);
   g.font = "17px Georgia, serif";
   g.fillStyle = "rgba(247,234,210,0.94)";
-  g.fillText("A living port town · 6 letters · 3 races · 12 relics · 14 landmarks · a Dust Leviathan in the sky", view.w / 2, 276);
+  g.fillText("A living port town · 6 letters · 3 races · 12 relics · rival couriers · a Dust Leviathan in the sky", view.w / 2, 276);
 
   const bw = 300, bh = 58, bx = (view.w - bw) / 2;
   const buttons = state.hasSave
@@ -615,7 +667,7 @@ function drawTitle(g, state, view) {
   }
   g.font = "15.5px Georgia, serif";
   g.fillStyle = "rgba(247,234,210,0.92)";
-  g.fillText("WASD — move · E — talk & board · R — ride Brine · F — light a lamp · M — atlas · J — journal · U — upgrades",
+  g.fillText("WASD — move · E — talk & board · R — ride Brine · B — tide-balloon · F — light a lamp · M — atlas · J — journal",
     view.w / 2, view.h - 62);
   g.fillText("Shift — run / gust / surge · Space — brake · click — waypoint · wheel — zoom · P — pause", view.w / 2, view.h - 36);
 }
@@ -635,7 +687,7 @@ function drawVictory(g, state, view) {
     x + 60, y + 116, w - 120, 30);
   g.font = "700 18px Georgia, serif";
   g.fillStyle = "#cfe3dd";
-  g.fillText(`${state.shellsFound.size} of 24 tide shells gathered · the atlas is yours to roam`, view.w / 2, y + 238);
+  g.fillText(`${state.shellsFound.size}/24 shells · ${state.shrinesLit.size}/9 sky shrines · ${state.relicsFound.size}/12 relics · the atlas is yours`, view.w / 2, y + 238);
   g.fillStyle = GOLD;
   g.font = "700 19px Georgia, serif";
   g.fillText("Press Enter — keep roaming", view.w / 2, y + 282);

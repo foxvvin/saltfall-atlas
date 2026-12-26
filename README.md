@@ -5,12 +5,14 @@
 [![reward](https://make.fun/badge/best-open-world-game-20261224-0000/foxvvin/saltfall-atlas/reward.svg)](https://make.fun/bounty/best-open-world-game-20261224-0000)
 
 An open-world game about a sea that left — and is coming back. You are the
-lamp courier of the Dried Sea: cross it **on foot, by sail-cart and astride
-Brine the giant salt crab**, follow the lamp road on your atlas, deliver the
-letters the sea never did, race the checkpoint gates, and relight the
-**7 tide lighthouses** before the tide forgets the way home. Overhead, the
-**Dust Leviathan** swims the sandstorm sky; sail in its shadow and the wind
-doubles.
+lamp courier of the Dried Sea: cross it **on foot, by sail-cart, astride
+Brine the giant salt crab and under a striped tide-balloon**, follow the
+lamp road on your atlas, deliver the letters the sea never did, race the
+checkpoint gates and the rival couriers, wake the **9 sky shrines** of the
+Returning Tide constellation, and relight the **7 tide lighthouses**
+before the tide forgets the way home. Overhead, the **Dust Leviathan**
+swims the sandstorm sky; sail in its shadow and the wind doubles. Pell
+the lantern spirit drifts at your shoulder the whole way.
 
 ## The world, by the numbers
 
@@ -29,16 +31,25 @@ doubles.
   Sprint — timed gates, par times, best times saved
 - **12 lost atlas pages** (relics) hidden by the landmarks, **24 tide shells**
   to gather and spend on **3 upgrade lines** (sail, wheels, lantern)
-- **3 ways to travel**: walking with a lantern, a wind-driven sail-cart with
-  drift and gusts, and **Brine, a rideable giant salt crab** who outruns the
-  cart off-road (R to whistle and ride)
-- **A living sky**: dawn, day, golden hour, dusk and night with stars, moon
-  and an **aurora that brightens with every lamp lit**; rotating lamp beams,
-  fireflies, bird flocks, wandering salt crabs, cloud shadows, **sandstorms**,
-  **tide channels** that widen as the water returns, and the Dust Leviathan
+- **9 sky shrines** — crystal obelisks in rings of standing stones, joined
+  on the atlas as the Returning Tide constellation; walk or fly into a ring
+  to wake one, and all nine loose a festival over Ember Port
+- **4 ways to travel**: walking with a lantern, a wind-driven sail-cart with
+  drift and gusts, **Brine, a rideable giant salt crab** who outruns the
+  cart off-road (R to whistle and ride), and the **tide-balloon** (B to
+  board and land) drifting over the whole sea with harbour lanterns hung
+  from its ropes — plus **Pell, a lantern-spirit companion**, and **3 rival
+  couriers** racing the lamp road in coloured sails
+- **A living sky**: dawn, day, golden hour, dusk and night with stars, moon,
+  an **aurora that brightens with every lamp and shrine lit**, meteor
+  showers, and — once the lamps or shrines are complete — **fireworks and
+  rising sky lanterns** over the port; rotating lamp beams, fireflies, bird
+  flocks, wandering salt crabs, cloud shadows, **sandstorms**, **tide
+  channels** that widen as the water returns, and the Dust Leviathan
 - **An atlas that matches the world**: minimap with the gold route, a full
-  parchment map (M) with inked coastlines, biome icons, town, races, relics
-  and the Leviathan's position, plus a courier's journal (J) tracking every errand
+  parchment map (M) with inked coastlines, biome icons, town, races, relics,
+  the shrine constellation, the tide-balloon and the Leviathan's position,
+  plus a courier's journal (J) tracking every errand
 - **Procedural audio**: wind, a plucked pentatonic melody, shell chimes, lamp bells
 - **Autosave** in the browser; continue the crossing where you left it
 
@@ -49,6 +60,8 @@ doubles.
 | WASD / arrows | Walk, steer the sail-cart, or scuttle on Brine |
 | E | Talk to a traveller · board / leave the cart · continue dialogue |
 | R | Whistle for Brine · ride / dismount the giant crab |
+| B | Board / land the tide-balloon (ring the harbour bell to summon it) |
+| X | Abandon the current race |
 | F | Light a lighthouse |
 | Shift | Run · catch a gust in the cart · surge on Brine |
 | Space | Brake |
@@ -76,6 +89,7 @@ mkdir -p out && MAKEFUN_OUTPUT_DIR=out node main.ts
 - `game/src/terrain.js` — the painted dried sea: biome washes, salt cracks, tide pools, lamp road, port plaza
 - `game/src/actors.js` — props, landmarks, lighthouses, people, crabs, the sail-cart
 - `game/src/expansion.js` — Ember Port town life, Brine the giant crab, the Dust Leviathan, relics, race gates, tide channels
+- `game/src/sky.js` — the tide-balloon, 9 sky shrines, Pell the lantern spirit, rival couriers, fireworks, sky lanterns, meteor showers
 - `game/src/hud.js` — quest card, minimap, parchment atlas, journal, dialogue, upgrades, title
 - `game/src/audio.js` — procedural wind, melody, chimes and bells
 - `game/src/shots.js` — the deterministic scenes behind the entry screenshots
